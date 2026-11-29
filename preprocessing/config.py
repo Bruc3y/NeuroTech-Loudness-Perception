@@ -10,6 +10,7 @@ OUT_DIR = ROOT / "output" #where to save processed files and reports
 #Channels 
 STIM_CHANNEL = "Trigger" #trigger channel name: check raw.ch_names
 NON_EEG = ["Event"] #auxillary channels for testing 
+BAD_CHANNELS = [] #channels to drop before processing (e.g., noisy channels)
 INTERPOLATE_BADS = False #drop bad channels
 MONTAGE = "colin27_1020"
 EAR_REF_CHANNEL = "LE"
@@ -23,6 +24,7 @@ ICA_L_FREQ = 1.0 #stronger high-pass used only on the copy that fits ICA
 #ICA (blink removal)
 ICA_N_COMPONENTS = 0.99 #keep components explaining 99% of variance 
 EOG_PROXY = ["F3", "F4"] #channels to use for blink detection
+ICA_EOG_THRESHOLD = 0.7
 USE_ICA = True #set false if the removed components don't clearly look like blinks
 
 #Reference 
@@ -31,7 +33,7 @@ REFERENCE = [] #Keeps the headset's linked-ears reference
 #Epochs
 ALL_EVENT_CODES = {"pleasant": 1, "neutral": 2, "unpleasant": 3, "tone_1": 4, "tone_2": 5, 
             "tone_3": 6, "tone_4": 7, "tone_5": 8, "tone_6": 9, "loudness_prompt": 10, 
-            "loudness_response": 11} #event codes for epoching
+            "loudness_response": 11, "unknown_12":12, "unknown_13": 13, "unknown_15": 15} #event codes for epoching
 
 EVENT_ID = {"tone_1": 4, "tone_2": 5, "tone_3": 6, "tone_4": 7, "tone_5": 8, "tone_6": 9} #only the tones are used for ERP analysis
 
