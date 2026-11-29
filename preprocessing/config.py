@@ -4,7 +4,7 @@ from pathlib import Path
 
 #Folder path settings
 ROOT = Path(__file__).resolve().parent #points to the peprocessing/ folder
-DATA_DIR = Path("/Users/lilyh/Documents/USC/Neurotech/2026_Fall/NN_Data-Pipeline") #where .edf files live
+DATA_DIR = ROOT / "data" / "raw" #where .edf files live
 OUT_DIR = ROOT / "output" #where to save processed files and reports 
 
 #Channels 
