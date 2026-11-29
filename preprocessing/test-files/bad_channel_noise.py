@@ -18,7 +18,7 @@ import numpy as np
 
 import config as cfg
 from pipeline import (filter_raw, find_bad_channels, get_events, handle_bads_and_reference,
-                      load_raw, run_ica, setup_channels)
+                      load_raw, manual_bad_channels, run_ica, setup_channels)
 
 mne.set_log_level("ERROR")
 BEFORE, AFTER, FLAG = "#a3a3a3", "#257de0", "#d03b3b"
@@ -58,19 +58,21 @@ print("\n----- Step 5: bad channels -----")
 data5 = raw.get_data().copy()
 raw = find_bad_channels(raw)
 bads = list(raw.info["bads"])
+manual = manual_bad_channels(path.stem)
 sd = raw.get_data(picks=all_eeg).std(axis=1) * 1e6
 med = np.median(sd)
 
 print("\nChannel   SD (µV)   x median   reason")
 for ch, s in zip(all_eeg, sd):
     why = ("flat (< 0.5 µV)" if s < 0.5 else "noisy (> 5x median)" if s > 5 * med
-           else "listed in BAD_CHANNELS" if ch in cfg.BAD_CHANNELS else "")
+           else "listed in BAD_CHANNELS" if ch in manual else "")
     print(f"{ch:<8}  {s:7.1f}   {s / med:7.1f}   {'BAD: ' + why if ch in bads else ''}")
 print()
 
 check("Step 5 only marks channels; data unchanged", np.array_equal(raw.get_data(), data5))
 check("Bad channels are real EEG channels", set(bads) <= set(all_eeg), f"bads: {bads or 'none'}")
-check("Manual BAD_CHANNELS from config are included", set(cfg.BAD_CHANNELS) <= set(bads))
+check("Manual BAD_CHANNELS for this file are included", set(manual) & set(all_eeg) <= set(bads),
+      f"listed for this file: {manual or 'none'}")
 check("At most 1 bad channel (more means the recording may not be usable)", len(bads) <= 1,
       f"{len(bads)} bad")
 key_bad = [c for c in ("C3", "C4") if c in bads]

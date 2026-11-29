@@ -10,7 +10,10 @@ OUT_DIR = ROOT / "output" #where to save processed files and reports
 #Channels 
 STIM_CHANNEL = "Trigger" #trigger channel name: check raw.ch_names
 NON_EEG = ["Event"] #auxillary channels for testing 
-BAD_CHANNELS = [] #channels to drop before processing (e.g., noisy channels)
+BAD_CHANNELS = {
+    "all": [],
+    "LP_PsychoPy-Test_002_raw": ["P4"]
+} #channels to drop before processing (e.g., noisy channels)
 INTERPOLATE_BADS = False #drop bad channels
 MONTAGE = "colin27_1020"
 EAR_REF_CHANNEL = "LE"
