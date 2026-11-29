@@ -51,3 +51,5 @@ P2_WINDOW = (0.15, 0.25)
 ERP_CHANNELS = ["C3", "C4", "F3", "F4", "Pz"] #No Fz/ Cz on the headset, C3/ C4 are closest to the vertex
 TOPO_TIMES = [0.1, 0.2] #times for the scalp maps (N1, P2)
 
+TONE_GROUPS = {"quieter": ["tone_1", "tone_2", "tone_3"],
+               "louder": ["tone_4", "tone_5", "tone)6"]}
