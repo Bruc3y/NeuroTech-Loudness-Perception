@@ -11,3 +11,10 @@ last_startup_error.txt
 # Files committed before this rule stay tracked; new sessions are ignored.
 data/
 recordings/
+
+#Files to ignore from preprocessing 
+preprocessing/.venv/
+preprocessing/output/
+preprocessing/data/
+preprocessing/dashboard/data.js
+preprocessing/test-files/output/

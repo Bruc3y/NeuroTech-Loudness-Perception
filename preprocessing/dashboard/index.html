@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loudness Perception ・ EEG Dashboard
+    </title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="site-header">
+        <div class="wrap">
+            <p class="eyebrow">Neurotech ・ Loudness Perception</p>
+            <h1>EEG dashboard</h1>
+            <p class="meta" id="meta"></p>
+        </div>
+        <nav class="tabs wrap" id="tabs" aria-label="Pages"></nav>
+    </header>
+
+    <main class="wrap" id="page"></main>
+
+    <div class="tooltip" id="tooltip" role="status"hidden></div>
+
+    <footer class="wrap site-footer">
+        Build from <code>data.js</code>, written by <code>make_dashboard.py</code>. Change the look in <code>style.css</code>.
+    </footer>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
