@@ -53,6 +53,6 @@ TOPO_TIMES = [0.1, 0.2] #times for the scalp maps (N1, P2)
 
 #Making summary across participants and for compiling a dashboard
 TONE_GROUPS = {"quieter": ["tone_1", "tone_2", "tone_3"],
-               "louder": ["tone_4", "tone_5", "tone)6"]}
+               "louder": ["tone_4", "tone_5", "tone_6"]}
 
 DASHBOARD_DIR = ROOT / "dashboard"
