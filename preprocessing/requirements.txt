@@ -1,0 +1,6 @@
+mne==1.13.*
+numpy
+scipy
+pandas
+matplotlib
+scikit-learn

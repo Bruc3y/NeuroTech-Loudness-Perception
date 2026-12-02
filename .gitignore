@@ -13,6 +13,7 @@ data/
 recordings/
 
 # Generated preprocessing files
+#Files to ignore from preprocessing 
 preprocessing/.venv/
 preprocessing/output/
 preprocessing/data/
