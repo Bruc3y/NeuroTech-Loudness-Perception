@@ -638,25 +638,58 @@ def process(path):
         row[cond] = f"{kept}/{total}"
     return row
 
+def remove_stale_outputs(keep):
+    """
+    Description:
+        Delete the saved results of every recording not in keep (removed from DATA_DIR or listed in
+        EXCLUDED_RECORDINGS), so the grand average and the dashboard no longer include them.
+
+    Input:
+        keep: set of str. Recording names (file stems) whose results stay.
+
+    Output:
+        list of str. The recording names whose results were deleted.
+    """
+
+    folders = [cfg.OUT_DIR, cfg.OUT_DIR / "dashboard_data", cfg.OUT_DIR / "amplitude"]
+    found = {f.name.removesuffix("-ave.fif") for f in cfg.OUT_DIR.glob("*-ave.fif")}
+    found |= {f.stem for folder in folders[1:] for f in folder.glob("*.json")}
+    stale = sorted(found - keep)
+
+    def owner(name, stems):
+        return any(name == f"{s}.json" or name.startswith((f"{s}-", f"{s}_")) for s in stems)
+
+    for folder in folders:
+        for f in folder.glob("*"):
+            if f.is_file() and owner(f.name, stale) and not owner(f.name, keep):
+                f.unlink()
+    return stale
+
 def run_all():
     """
-    Description: 
-        Process every .edf in DATA_DIR. A file that fails is reported and skipped, not fatal. 
+    Description:
+        Process every .edf in DATA_DIR, except those in EXCLUDED_RECORDINGS. A file that fails is
+        reported and skipped, not fatal. First deletes the results of recordings no longer processed.
 
-    Input: 
-        none (reads DATA_DIR and OUT_DIR from config.py)
+    Input:
+        none (reads DATA_DIR, OUT_DIR and EXCLUDED_RECORDINGS from config.py)
 
-    Output: 
-        pandas DataFrame. The run summary, one row per file (also saved as OUT_DIR/run_summary.csv and printed). 
-        Epoch columns read "kept/total". 
+    Output:
+        pandas DataFrame. The run summary, one row per file (also saved as OUT_DIR/run_summary.csv and printed).
+        Epoch columns read "kept/total".
     """
 
     cfg.OUT_DIR.mkdir(parents=True, exist_ok = True)
-    files = sorted(cfg.DATA_DIR.glob("*.edf"))
+    excluded = set(getattr(cfg, "EXCLUDED_RECORDINGS", []))
+    files = sorted(f for f in cfg.DATA_DIR.glob("*.edf") if f.stem not in excluded)
 
-    if not files: 
+    if not files:
         print(f"No .edf files found in {cfg.DATA_DIR.resolve()}")
         return pd.DataFrame()
+
+    removed = remove_stale_outputs({f.stem for f in files})
+    if removed:
+        print(f"Removed old results of {len(removed)} recording(s) no longer processed: {', '.join(removed)}")
 
     rows = []
     for f in files: 
