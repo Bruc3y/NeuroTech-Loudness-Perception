@@ -129,6 +129,43 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(len(exported), 72)
             self.assertEqual([r['image_id'] for r in exported], [r['image_id'] for r in rows])
 
+    def test_three_strike_discrimination_exported(self):
+        _, session = self.call('/api/sessions', {'participant': 'DISC01'})
+        rule = session['protocol']['discrimination_staircase']
+        self.assertEqual((rule['rule'], rule['up_down'], rule['start_db'], rule['strikes_to_stop']), ('three_strike', '1-down until the first error, then 2-down/1-up', 6, 3))
+        # Mirrors discDelta in web/app.js: 0.5 dB steps from 6 dB, 1-down until the first error, then
+        # 2-down/1-up; a step down from 0.5 dB goes to 0.25 dB, and an error at 0.25 dB returns to 0.5 dB.
+        answers = [True] * 12 + [False, True, False, True, True, True, True, False]
+        deltas, delta, run, erred, strikes, trials = [], 6.0, 0, False, 0, []
+        for number, correct in enumerate(answers, 1):
+            deltas.append(delta)
+            strikes += not correct
+            trials.append({'trial': number, 'attempt_id': 'a%d' % number, 'delta_db': delta, 'louder_interval': 1,
+                           'plays': 1, 'response': 1 if correct else 2, 'correct': correct, 'strikes': strikes, 'rt_ms': 500})
+            if not correct:
+                delta, run, erred = (0.5 if delta < 0.5 else delta + 0.5), 0, True
+            else:
+                run += 1
+                if run == (2 if erred else 1):
+                    delta, run = (delta - 0.5 if delta > 0.5 else 0.25), 0
+        self.assertEqual(deltas[10:], [1.0, 0.5, 0.25, 0.5, 0.5, 1.0, 1.0, 0.5, 0.5, 0.25])
+        state = copy.deepcopy(session['state'])
+        state.update(phase='ranking', discrimination=trials, threshold=0.25)
+        route = '/api/sessions/' + session['id']
+        self.assertEqual(self.call(route, {'revision': 0, 'state': state})[0], 200)
+        status, body = self.call(route + '/export')
+        self.assertEqual(status, 200)
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            import csv
+            name = lambda suffix: next(n for n in archive.namelist() if n.endswith(suffix))
+            threshold = json.loads(archive.read(name('screening/threshold.json')))
+            rows = list(csv.DictReader(io.StringIO(archive.read(name('screening/discrimination_trials.csv')).decode('utf-8-sig'))))
+        self.assertEqual(threshold['strike_deltas_db'], [0.25, 0.5, 0.25])
+        self.assertEqual(threshold['estimate_delta_db'], 0.25)
+        self.assertAlmostEqual(threshold['mean_strike_delta_db'], 1 / 3)
+        self.assertEqual(threshold['comparisons'], 20)
+        self.assertEqual([r['strikes'] for r in rows[-3:]], ['2', '2', '3'])
+
     def test_loudness_ranking_saved_and_exported(self):
         _, session = self.call('/api/sessions', {'participant': 'RANK01'})
         self.assertEqual(session['protocol']['loudness_ranking']['levels_db'], [70, 75, 80, 85, 90])
