@@ -26,6 +26,11 @@ ASSET_ROUTES = {"/assets/manifest.json"} | {item["path"] for item in STIMULI["im
 PHASES = {"setup", "screening", "discrimination", "ranking", "review", "psychopy", "main", "complete", "aborted"}
 RECORDINGS = ROOT / "recordings"
 TASK_SCRIPT = ROOT / "psychopy_pilot.py"
+# The EEG dashboard lives with the preprocessing code; make_dashboard.py rewrites data.js there.
+DASHBOARD = ROOT / "preprocessing" / "dashboard"
+DASHBOARD_ROUTES = {"/dashboard/app.js": ("app.js", "text/javascript; charset=utf-8"),
+                    "/dashboard/data.js": ("data.js", "text/javascript; charset=utf-8"),
+                    "/dashboard/style.css": ("style.css", "text/css; charset=utf-8")}
 TASK = {}  # The one native PsychoPy process this server launched most recently.
 # Sound discrimination rule for new sessions. Keep in step with DISC_* in web/app.js.
 DISCRIMINATION_STAIRCASE = {"rule": "three_strike", "up_down": "1-down until the first error, then 2-down/1-up",
@@ -291,8 +296,20 @@ class Handler(SimpleHTTPRequestHandler):
                     raise FileNotFoundError("Route not found")
             if route.startswith("/api/"):
                 raise FileNotFoundError("Route not found")
+            if route in DASHBOARD_ROUTES:
+                name, content_type = DASHBOARD_ROUTES[route]
+                path = DASHBOARD / name
+                if not path.is_file():
+                    raise FileNotFoundError("No dashboard " + name + ". Run pipeline.py, then make_dashboard.py, in preprocessing/.")
+                body = path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             # Serve only the app assets; collected data is outside this directory.
-            if unquote(route) not in {"/", "/index.html", "/app.js", "/style.css", "/favicon.svg"} | ASSET_ROUTES:
+            if unquote(route) not in {"/", "/index.html", "/app.js", "/style.css", "/tokens.css", "/favicon.svg"} | ASSET_ROUTES:
                 raise FileNotFoundError("File not found")
             super().do_GET()
         except FileNotFoundError as error:

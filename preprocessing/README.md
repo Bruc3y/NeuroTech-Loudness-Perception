@@ -207,6 +207,7 @@ open dashboard/index.html   # Mac (Windows: start dashboard\index.html)
 - `make_dashboard.py` also runs the grand average, so you don't need `python grand_average.py` separately (run it alone only if you want just the CSV/FIF files).
 - Added a recording? Rerun both commands and reload the page (hard refresh, `Cmd+Shift+R`, if the numbers look old).
 - Only changed the page's design? Just reload: no need to rerun Python.
+- The same dashboard also opens inside the study station: start the station (`start-mac.command`), then choose **Dashboard** in the sidebar menu. The station's server reads `dashboard/app.js`, `style.css` and `data.js` from this folder, so there is nothing to copy. After rerunning `make_dashboard.py`, click **Dashboard** again to load the new data. Colours and fonts come from `../web/tokens.css`, shared with the station (Cardinal red, `--ink`, `--line`, ...); `style.css` only adds chart colours and layout. Keep its rules scoped under `.dash`, so they don't restyle the station.
 
 The pipeline **only reads** the raw EDF files. It never modifies or moves them. Everything it creates goes into `output/` and `dashboard/data.js`.
 
