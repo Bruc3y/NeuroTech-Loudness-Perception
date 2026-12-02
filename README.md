@@ -10,7 +10,7 @@
 
 ## November 17 update: launch PsychoPy from the website, timing changes
 
-- **Launch from the website.** At the Researcher review step (or before the first browser trial), the **EEG session** panel has a **Launch PsychoPy task** button. The local server starts `psychopy_pilot.py` with PsychoPy's own Python (`/Applications/PsychoPy.app`; set `PSYCHOPY_PYTHON` to override), prefilled with the participant ID and linked to the web session. PsychoPy still shows its setup dialog and equipment checks, runs full screen, and sends the Trigger Hub markers. The panel shows progress; when the run completes, **Finish session with this run** links it to the web session. Launch output is logged in `data/sub-*/ses-*/psychopy/`. DSI-Streamer on Windows is still started/stopped by hand. Only one PsychoPy task runs at a time; the browser main task remains a no-trigger simulation.
+- **Launch from the website.** At the Researcher review step (or before the first browser trial), the **EEG session** panel has a **Launch PsychoPy task** button. The local server starts `psychopy_pilot.py` with PsychoPy's own Python (`/Applications/PsychoPy.app`; set `PSYCHOPY_PYTHON` to override), prefilled with the participant ID and linked to the web session. PsychoPy still shows its setup dialog and equipment checks, runs full screen, and sends the Trigger Hub markers. The panel shows progress; when the run completes, **Finish session with this run** links it to the web session. Launch output is logged in `data/sub-<ID>/ses-<NN>/psychopy/sub-<ID>_ses-<NN>_launch-<NN>.log`. DSI-Streamer on Windows is still started/stopped by hand. Only one PsychoPy task runs at a time; the browser main task remains a no-trigger simulation.
 - **Jittered timing.** Image-to-tone onset is drawn uniformly from 1.0–2.0 s per trial; post-response fixation from 0.5–1.5 s (plus the fixed 1 s pre-image fixation). Values are reproducible from the run seed without changing the image/level order for that seed.
 - **Audio output is chosen explicitly.** PsychoPy's "default" audio setting uses the first device PTB lists (here "External Headphones"), not the macOS system output. The dialog now lists output devices; the run aborts if PsychoPy opens a different one. The chosen and opened device are saved in run.json.
 - **Full screen** is on by default (windowed timing on macOS is less reliable); the mouse is hidden and the measured frame rate is saved.
@@ -32,18 +32,47 @@ See [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md) for the PsychoPy/Pygame compari
 
 The native pilot now offers an optional **Publish LSL task markers** checkbox. It requires `pylsl` and `liblsl` in the Python environment actually running PsychoPy. It publishes `NeuroNerds-Task` alongside its existing serial pulses. The browser has no EEG/LSL or task-launch bridge. The original source prototype is untouched.
 
+## File naming
+
+Every saved file and folder uses one pattern, numbered in order, with no timestamps or random IDs:
+
+```
+sub-<participant>_ses-<NN>_run-<NN>
+```
+
+| Part | Rule | Example |
+| --- | --- | --- |
+| `sub-<participant>` | The participant ID typed at check-in: 1–32 letters and numbers only (no spaces, `_` or `-`). Use one ID per person for the whole study, e.g. `P001`, `P002`. | `sub-P001` |
+| `ses-<NN>` | Session number: the website gives each new session for that participant the next number. | `ses-01`, `ses-02` |
+| `run-<NN>` | PsychoPy run number: each run within that session gets the next number, so a restarted run never overwrites the earlier one. | `run-01`, `run-02` |
+
+Where each name is used:
+
+| What | Saved as |
+| --- | --- |
+| Website session (checkpoint, screening, behaviour) | `data/sub-P001/ses-01/` |
+| Session ZIP download | `sub-P001_ses-01.zip` |
+| PsychoPy launch log | `data/sub-P001/ses-01/psychopy/sub-P001_ses-01_launch-01.log` |
+| PsychoPy run (run.json, events.csv, trials.csv) | `recordings/sub-P001_ses-01_run-01/` |
+| DSI-Streamer recording on Windows: save it under the run name PsychoPy shows | `sub-P001_ses-01_run-01_raw.edf` (DSI-Streamer adds `_raw`) |
+| Preprocessing outputs (named after the `.edf`) | `preprocessing/output/.../sub-P001_ses-01_run-01_raw_n1p2_peaks.csv` |
+
+Dates and times are not in names. They are saved inside the files instead (`created_at` in session.json, `created_utc` in run.json). PsychoPy started on its own from Coder/Runner asks for the session number in its setup dialog (default 1). Launched from the website, it is filled in for you.
+
+Sessions saved before this convention keep their old folders (`ses-<timestamp>-<random>`) and can still be opened and exported. To run PsychoPy for one of them, start a new session.
+
 ## First worn EEG pilot
 
 1. Keep the headset and Bluetooth antenna connected to Windows DSI-Streamer. Keep the MMBT-S USB connected to the Mac and its supported trigger cable connected to the DSI-7. The user confirmed S/Simple mode and the connected trigger route in this chat.
 2. Follow the manufacturer's sensor/reference contact checks on the wearer. Use the working Windows recording configuration and save raw CSV with the Trigger channel. The previous off-head 15-pulse test already passed; it did not establish scalp signal quality.
 3. In PsychoPy **Runner**, choose **File > Open** and select **Start_Pilot.psyrun**. Select psychopy_pilot.py and click Run. Runner's Open command opens a task list, not a Python script. Alternatively, switch to Coder, then open psychopy_pilot.py and Run.
 4. Choose 15 trials, playback gain 0.1, and the identified MMBT-S port (pre-filled with the detected /dev/cu.usbmodem* device; the number changes with the USB port or hub used, e.g. usbmodem101 or usbmodem1101). Confirm the checks. Turn down the intended audio output and use a comfortable volume. Avoid Bluetooth audio for the eventual timing validation.
-5. Leave the pilot waiting at its SPACE screen. On Windows, start raw EEG recording with the displayed run name. Wait five seconds; then press SPACE on the Mac.
+5. Leave the pilot waiting at its SPACE screen. On Windows, start raw EEG recording saved under exactly the displayed run name (e.g. `sub-P001_ses-01_run-01`; see [File naming](#file-naming)). Wait five seconds; then press SPACE on the Mac.
 6. Look quietly at the fixation for the 30-second eyes-open baseline. The 15 trials cover all three image categories at each of the five file levels. Each image appears 1.0–2.0 s (randomly jittered per trial, saved in run.json and trials.csv) before its one-second tone. Press 1-7 for perceived loudness. ESC stops and saves a partial run.
 7. After the completion screen, leave five seconds of EEG, then stop/save on Windows. Retain its raw CSV, acquisition log and optional filtered/EDF companions. Transfer copies into the matching Mac recording folder or provide their exact paths for review.
 8. Verify the raw EEG Trigger channel against run.json and the Mac events.csv before concluding that markers arrived. Inspect baseline traces and signal contact separately. No pass is claimed merely because the Mac serial writes succeeded.
 
-The Mac outputs are in recordings/<study-ID_timestamp>/: run.json (saved randomized schedule, settings, expected codes and status), events.csv (writes, resets, scheduling requests, UTC and separate clock readings), and trials.csv (image, tone, rating, response time). run.json deliberately leaves eeg_recording_verified false until an actual Windows file is examined. A one-second buffer and a sound-request marker do not establish measured physical sound onset.
+The Mac outputs are in recordings/sub-<ID>_ses-<NN>_run-<NN>/: run.json (saved randomized schedule, settings, expected codes and status), events.csv (writes, resets, scheduling requests, UTC and separate clock readings), and trials.csv (image, tone, rating, response time). run.json deliberately leaves eeg_recording_verified false until an actual Windows file is examined. A one-second buffer and a sound-request marker do not establish measured physical sound onset.
 
 ## Marker map
 

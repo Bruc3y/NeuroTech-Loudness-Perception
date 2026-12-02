@@ -26,6 +26,11 @@ ASSET_ROUTES = {"/assets/manifest.json"} | {item["path"] for item in STIMULI["im
 PHASES = {"setup", "screening", "discrimination", "ranking", "review", "psychopy", "main", "complete", "aborted"}
 RECORDINGS = ROOT / "recordings"
 TASK_SCRIPT = ROOT / "psychopy_pilot.py"
+# File naming (see README "File naming"): sub-<participant>_ses-<NN>[_run-<NN>], numbered in order per participant.
+# Participant IDs are letters and numbers only, so "_" and "-" always separate the parts of a name.
+PARTICIPANT_PATTERN = r"[A-Za-z0-9]{1,32}"
+SESSION_ID_PATTERN = r"sub-(" + PARTICIPANT_PATTERN + r")_ses-([0-9]{2,3})"
+LEGACY_SESSION_ID_PATTERN = r"[0-9]{8}T[0-9]{6}-[a-f0-9]{12}"  # sessions created before the naming convention
 # shared/ holds what both dashboard pages use (this site and preprocessing/dashboard/index.html):
 # the data make_dashboard.py writes, the dashboard renderer and styles, and the design tokens.
 SHARED = ROOT / "shared"
@@ -121,6 +126,9 @@ def task_status(session_id):
 def launch_task(path, session):
     if session["state"]["phase"] in {"complete", "aborted"}:
         raise PermissionError("This session has ended. Start a new session to run the task.")
+    if not re.fullmatch(SESSION_ID_PATTERN, session["id"]):
+        raise PermissionError("This session was created before the sub-/ses- naming convention. "
+                              "Start a new session to run the task.")
     if TASK and TASK["process"].poll() is None:
         raise PermissionError("A PsychoPy task is already running. Finish or close it first.")
     command = psychopy_command()
@@ -129,7 +137,9 @@ def launch_task(path, session):
     argv, env = command
     log_dir = path.parent / "psychopy"
     log_dir.mkdir(exist_ok=True)
-    log_path = log_dir / ("launch_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f") + ".log")
+    launches = [int(match.group(1)) for match in (re.fullmatch(re.escape(session["id"]) + r"_launch-([0-9]+)\.log", item.name)
+                                                  for item in log_dir.iterdir()) if match]
+    log_path = log_dir / "{}_launch-{:02d}.log".format(session["id"], max(launches, default=0) + 1)
     # Fixed script and validated arguments only; nothing from the request body is executed.
     with log_path.open("wb") as log:
         process = subprocess.Popen(argv + [str(TASK_SCRIPT), "--study-id", session["participant"],
@@ -261,8 +271,21 @@ def atomic_json(path, value):
     os.replace(str(temporary), str(path))
 
 
+def next_session_number(participant):
+    """1 + the highest ses-NN folder this participant already has (legacy timestamped folders are ignored)."""
+    folder = DATA / ("sub-" + participant)
+    numbers = [int(item.name[4:]) for item in folder.glob("ses-*") if re.fullmatch(r"ses-[0-9]{2,3}", item.name)]
+    return max(numbers, default=0) + 1
+
+
 def locate(session_id):
-    if not re.fullmatch(r"[0-9]{8}T[0-9]{6}-[a-f0-9]{12}", session_id):
+    match = re.fullmatch(SESSION_ID_PATTERN, session_id)
+    if match:
+        path = DATA / ("sub-" + match.group(1)) / ("ses-" + match.group(2)) / "session.json"
+        if not path.is_file():
+            raise FileNotFoundError("Session not found")
+        return path
+    if not re.fullmatch(LEGACY_SESSION_ID_PATTERN, session_id):
         raise ValueError("Invalid session identifier")
     matches = list(DATA.glob("sub-*/ses-" + session_id + "/session.json"))
     if len(matches) != 1:
@@ -400,7 +423,7 @@ class Handler(SimpleHTTPRequestHandler):
                         body = output.getvalue()
                         self.send_response(200)
                         self.send_header("Content-Type", "application/zip")
-                        self.send_header("Content-Disposition", 'attachment; filename="' + path.parent.name + '.zip"')
+                        self.send_header("Content-Disposition", 'attachment; filename="' + path.parent.parent.name + "_" + path.parent.name + '.zip"')
                         self.send_header("Content-Length", str(len(body)))
                         self.end_headers()
                         self.wfile.write(body)
@@ -453,11 +476,12 @@ class Handler(SimpleHTTPRequestHandler):
                     if not isinstance(participant, str):
                         raise ValueError("Participant ID must be text")
                     participant = participant.strip()
-                    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", participant):
-                        raise ValueError("Use 1–32 letters, numbers, underscores or hyphens. Begin with a letter or number.")
-                    session_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:12]
-                    seed = int(uuid.uuid4().hex[:8], 16)
-                    session = {"id": session_id, "participant": participant, "created_at": now(),
+                    if not re.fullmatch(PARTICIPANT_PATTERN, participant):
+                        raise ValueError("Use 1–32 letters and numbers only (no spaces, underscores or hyphens), e.g. P001.")
+                    session_label = "{:02d}".format(next_session_number(participant))
+                    session_id = "sub-" + participant + "_ses-" + session_label
+                    seed = int(uuid.uuid4().hex[:8], 16)  # schedule randomization only; not part of any file name
+                    session = {"id": session_id, "participant": participant, "session": session_label, "created_at": now(),
                         "updated_at": now(), "revision": 0, "mode": "demo",
                         "protocol": {"version": "prototype-0.7-75-5level-balanced-jittered-soa-ranking-3strike-1down-then-2down1up", "tone_hz": 1000, "tone_seconds": 1.0,
                             "ramp_seconds": 0.01, "discrimination_trials": None, "main_trials": MAIN_TRIALS,
@@ -474,7 +498,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "state": {"phase": "setup", "screening": {}, "checks": {},
                             "discrimination": [], "delta": 6, "threshold": None,
                             "review": {}, "ranking": {"assignment": ranking_assignment(seed), "ranks": {}, "plays": {}}, "schedule": browser_schedule(seed), "ratings": [], "events": [], "activeTask": None}}
-                    path = DATA / ("sub-" + participant) / ("ses-" + session_id) / "session.json"
+                    path = DATA / ("sub-" + participant) / ("ses-" + session_label) / "session.json"
                     path.parent.mkdir(parents=True, exist_ok=False)
                     atomic_json(path, session)
                     materialize(path, session)

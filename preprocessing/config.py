@@ -4,7 +4,7 @@ from pathlib import Path
 
 #Folder path settings
 ROOT = Path(__file__).resolve().parent #points to the peprocessing/ folder
-DATA_DIR = ROOT / "data" / "raw" #where .edf files live
+DATA_DIR = ROOT / "data" / "raw" #where .edf files live, named sub-<ID>_ses-<NN>_run-<NN>_raw.edf (README "File naming")
 OUT_DIR = ROOT / "output" #where to save processed files and reports 
 
 #Channels 
@@ -12,7 +12,7 @@ STIM_CHANNEL = "Trigger" #trigger channel name: check raw.ch_names
 NON_EEG = ["Event"] #auxillary channels for testing 
 BAD_CHANNELS = {
     "all": [],
-} #channels to drop before processing (e.g., noisy channels); key = recording name, e.g. "mvp_bruce_12_1_26_raw": ["P4"]
+} #channels to drop before processing (e.g., noisy channels); key = recording name, e.g. "sub-P001_ses-01_run-01_raw": ["P4"]
 INTERPOLATE_BADS = False #drop bad channels
 MONTAGE = "colin27_1020"
 EAR_REF_CHANNEL = "LE"
