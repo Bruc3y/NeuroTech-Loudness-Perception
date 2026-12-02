@@ -143,7 +143,7 @@ for comp in ("N1", "P2"):
     trend[comp] = vals
     slope = np.polyfit(levels, vals, 1)[0] if len(conds) > 2 else np.nan
     print(f"   {comp}: " + "  ".join(f"{c} {v:5.2f}" for c, v in zip(conds, vals)) + f"   slope {slope:+.2f} µV per step")
-print("   If tone_1 -> tone_6 is quiet -> loud, a bigger response for louder tones means N1 more negative "
+print("   If 70dB -> 90dB is quiet -> loud, a bigger response for louder tones means N1 more negative "
       "(negative slope) and P2 more positive (positive slope).")
 
 # ---- Figures
@@ -166,7 +166,7 @@ np.atleast_1d(axes)[0].set_ylabel("µV")
 np.atleast_1d(axes)[-1].legend(loc="lower right", fontsize=8)
 fig.tight_layout()
 fig.savefig(out / "check_step9_erps.png", dpi=120)
-report.add_figure(fig, title="ERPs per tone", caption="Light = tone_1, dark = tone_6. "
+report.add_figure(fig, title="ERPs per tone", caption="Light = 70dB, dark = 90dB. "
                   "Look for a dip in the N1 band and a bump in the P2 band.")
 
 fig, axes = plt.subplots(1, 2, figsize=(11, 3.6))

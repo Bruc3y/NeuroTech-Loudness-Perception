@@ -12,8 +12,7 @@ STIM_CHANNEL = "Trigger" #trigger channel name: check raw.ch_names
 NON_EEG = ["Event"] #auxillary channels for testing 
 BAD_CHANNELS = {
     "all": [],
-    "LP_PsychoPy-Test_002_raw": ["P4"]
-} #channels to drop before processing (e.g., noisy channels)
+} #channels to drop before processing (e.g., noisy channels); key = recording name, e.g. "mvp_bruce_12_1_26_raw": ["P4"]
 INTERPOLATE_BADS = False #drop bad channels
 MONTAGE = "colin27_1020"
 EAR_REF_CHANNEL = "LE"
@@ -34,11 +33,16 @@ USE_ICA = True #set false if the removed components don't clearly look like blin
 REFERENCE = [] #Keeps the headset's linked-ears reference
 
 #Epochs
-ALL_EVENT_CODES = {"pleasant": 1, "neutral": 2, "unpleasant": 3, "tone_1": 4, "tone_2": 5, 
-            "tone_3": 6, "tone_4": 7, "tone_5": 8, "tone_6": 9, "loudness_prompt": 10, 
-            "loudness_response": 11, "unknown_12":12, "unknown_13": 13, "unknown_15": 15} #event codes for epoching
+#Trigger codes from psychopy_pilot.py (5-level design, December 2026). Tone codes give the level only;
+#the image category is the image code (1-3) sent just before the tone in the same trial.
+#Recordings from the old 2-level design (codes 4-9 = pleasant/neutral/unpleasant x 70/90) use
+#different meanings and must not be put in DATA_DIR.
+ALL_EVENT_CODES = {"pleasant": 1, "neutral": 2, "unpleasant": 3, "70dB": 4, "75dB": 5,
+            "80dB": 6, "85dB": 7, "90dB": 8, "loudness_prompt": 10,
+            "loudness_response": 11, "run_start": 12, "run_complete": 13, "abort": 14,
+            "baseline_start": 15} #event codes for epoching
 
-EVENT_ID = {"tone_1": 4, "tone_2": 5, "tone_3": 6, "tone_4": 7, "tone_5": 8, "tone_6": 9} #only the tones are used for ERP analysis
+EVENT_ID = {"70dB": 4, "75dB": 5, "80dB": 6, "85dB": 7, "90dB": 8} #only the tones are used for ERP analysis
 
 TMIN, TMAX = -0.2, 0.6 #seconds around each sound onset
 BASELINE = (None, 0) #subtract mean of the pre-stimulus period 
@@ -52,7 +56,7 @@ ERP_CHANNELS = ["C3", "C4", "F3", "F4", "Pz"] #No Fz/ Cz on the headset, C3/ C4 
 TOPO_TIMES = [0.1, 0.2] #times for the scalp maps (N1, P2)
 
 #Making summary across participants and for compiling a dashboard
-TONE_GROUPS = {"quieter": ["tone_1", "tone_2", "tone_3"],
-               "louder": ["tone_4", "tone_5", "tone_6"]}
+TONE_GROUPS = {"quieter": ["70dB", "75dB", "80dB"],
+               "louder": ["85dB", "90dB"]}
 
 DASHBOARD_DIR = ROOT / "dashboard"

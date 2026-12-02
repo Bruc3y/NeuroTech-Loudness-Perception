@@ -104,7 +104,7 @@ def get_events(raw):
 
     Output: 
         events: numpy array, shape (n_events, 3). One row per trigger: 
-            [sample number, 0, code] e.g. [1020, 0, 7] = code 7 (tone_4) at sample 1020. 
+            [sample number, 0, code] e.g. [1020, 0, 7] = code 7 (85dB) at sample 1020. 
             Includes ALL codes (pictures, tones, prompts...), picks out tones at make_epochs()
 
     Other settings used from config: STIM_CHANNEL, TRIGGER_DELAY_S (shifts every event later by this many seconds).
@@ -257,7 +257,7 @@ def make_epochs(raw, events):
 
     Output: 
         epochs: mne.Epochs. One epoch per kept tone, TMIN to TMAX seconds around onset, EEG 
-        channels only, labelled by condition (e.g. epochs["tone_4"]). Epochs whose 
+        channels only, labelled by condition (e.g. epochs["85dB"]). Epochs whose 
         peak-to-peak amplitude exceeds REJECT_UV on any channel are dropped;
         epochs.drop_log records why. 
 

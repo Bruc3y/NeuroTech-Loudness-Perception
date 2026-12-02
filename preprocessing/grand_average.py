@@ -6,7 +6,7 @@ Description:
 
     Reads   OUT_DIR/<participant>-ave.fif (written by pipeline.py, one per recording)
     Writes  OUT_DIR/<grand_average/             
-                grand-ave.fif                   grand-average ERPs (MNE format)
+                grand_<level>-ave.fif           Each grand-average ERP (MNE format)
                 grand_<level>_erp.csv           Each grand-average ERP as a table (time x channel, uV)
                 grand_n1p2_peaks.csv            N1/ P2 measured on the grand averages
                 all_participants_n1p2_peaks.csv every participant's N1/P2, one table (for statistics)
@@ -44,7 +44,7 @@ def combine(evokeds):
         Average several ERPs from ONE participant into one, weighted by trial count. 
 
     Input: 
-        evokeds: list of mne.Evoked (same participant, same channels), e.g. tone_1...tone_3
+        evokeds: list of mne.Evoked (same participant, same channels), e.g. 70dB...80dB
     
     Output; 
         mne.Evoked, or None if the list is empty
@@ -155,9 +155,12 @@ def main(results = None):
     peak_table(grand).rename(columns={"n_epochs": "n_participants"}).to_csv(out / "grand_n1p2_peaks.csv", index=False)
     all_peaks.to_csv(out / "all_participants_n1p2_peaks.csv", index=False)
     
-    mne.write_evokeds(out / "grand-ave.fif", list(grand.values()), overwrite=True)
-    
+    # One FIF per level: levels can have different channels (a channel dropped as bad in one
+    # recording is missing from a level that only that recording reaches), and one FIF file
+    # must hold the same channels in every ERP.
+    (out / "grand-ave.fif").unlink(missing_ok=True)  # replaced by the per-level files below
     for name, ev in grand.items():
+        mne.write_evokeds(out / f"grand_{name}-ave.fif", ev, overwrite=True)
         ev.to_data_frame().to_csv(out / f"grand_{name}_erp.csv", index=False)
     print(f"\nSaved to {out}/")
 
