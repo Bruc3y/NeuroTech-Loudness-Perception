@@ -34,8 +34,8 @@ def note(name, detail=""):
 print("Running make_dashboard.py ...\n")
 make_dashboard.main()
 print("\n----- Checking data.js -----")
-path = cfg.DASHBOARD_DIR / "data.js"
-check("data.js was written", path.exists(), str(path))
+path = getattr(cfg, "SHARED_DATA_JS", cfg.DASHBOARD_DIR / "data.js")
+check("Shared data file was written", path.exists(), str(path))
 if not path.exists():
     sys.exit(1)
 
@@ -133,8 +133,41 @@ for name in ("index.html", "style.css", "app.js"):
 html = cfg.DASHBOARD_DIR / "index.html"
 if html.exists():
     h = html.read_text()
-    check("index.html loads data.js before app.js",
-          "data.js" in h and "app.js" in h and h.index("data.js") < h.index("app.js"))
+    check(f"index.html loads {path.name} before app.js",
+          path.name in h and "app.js" in h and h.index(path.name) < h.index("app.js"))
+web = cfg.ROOT.parent / "web" / "index.html"
+if web.exists():
+    w = web.read_text()
+    check(f"web/index.html loads the same {path.name}", f"shared/{path.name}" in w,
+          "both pages must read the one shared file")
+else:
+    note("web/index.html not found next to preprocessing/", "skipped the web page check")
+
+# ---- 8. Amplitude section
+AO = D["overview"].get("amplitude")
+if AO is None:
+    note("No amplitude data", "add amplitude.py and rerun pipeline.py")
+else:
+    with_amp = [p["subject"] for p in D["participants"] if p.get("amplitude")]
+    check("Every participant has amplitude data", len(with_amp) == len(subjects), f"{len(with_amp)} of {len(subjects)}")
+    p0 = next(p for p in D["participants"] if p.get("amplitude"))
+    A = p0["amplitude"]
+    ch = next(iter(A["trials"]))
+    T = A["trials"][ch]
+    lens = {len(v) for v in T.values()}
+    check("Per-trial arrays line up", len(lens) == 1, f"{lens.pop()} trials at {ch}")
+    diff = np.max(np.abs(np.array(T["p2_mean_uv"]) - np.array(T["n1_mean_uv"]) - np.array(T["n1p2_mean_uv"])))
+    check("N1–P2 = P2 mean − N1 mean on every trial", diff < 0.01, f"largest difference {diff:.4f} µV")
+    # mean of per-trial N1–P2 for a level equals the same window measure on that level's averaged ERP
+    lv = next(r for r in A["levels"] if r["channel"] == ch)
+    erp = p0["erp"]
+    t = np.array(erp["t"])
+    y = np.array(erp["conditions"][lv["condition"]]["data"][ch])
+    win = lambda w: y[(t >= w[0]) & (t <= w[1])].mean()
+    on_avg = win(D["windows"]["P2"]) - win(D["windows"]["N1"])
+    check("Mean of per-trial N1–P2 = N1–P2 window measure on the averaged ERP",
+          abs(on_avg - lv["n1p2_mean_uv"]) < 0.05, f"{lv['n1p2_mean_uv']:.2f} vs {on_avg:.2f} µV ({lv['condition']}, {ch})")
+    check("Group slope table present", len(AO["group"]) > 0, f"{len(AO['group'])} rows")
 
 print(f"\n{sum(results)}/{len(results)} checks passed.")
 if len(subjects) == 1:

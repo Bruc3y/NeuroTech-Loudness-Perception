@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="/tokens.css">
-  <link rel="stylesheet" href="/dashboard/style.css">
+  <link rel="stylesheet" href="/shared/tokens.css">
+  <link rel="stylesheet" href="/shared/eeg_dashboard.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -31,6 +31,9 @@
     </div>
   </div>
   <div id="notice" role="alert" hidden></div>
+  <!-- shared/eeg_data.js: the one data file both dashboard pages read (written by make_dashboard.py).
+       app.js reloads it each time the Dashboard opens and after Refresh. -->
+  <script src="/shared/eeg_data.js" data-eeg-data defer></script>
   <script type="module" src="/app.js"></script>
 </body>
 </html>

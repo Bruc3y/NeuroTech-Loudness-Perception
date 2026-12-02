@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 import config as cfg
+import amplitude
 
 def load_raw(path):
     """
@@ -509,6 +510,8 @@ def process(path):
 
     export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs, evokeds, peaks, ica)
     export(subject, epochs, evokeds, peaks)
+    trials, levels, slopes = amplitude.compute(epochs, events, peaks)    # N1–P2 amplitude measures
+    amplitude.save(subject, trials, levels, slopes)
 
     row = {"file": subject, "status": "OK", "bad_channels": " ".join(bads) or "-",
            "ica_removed": len(ica.exclude)}

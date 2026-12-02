@@ -2,8 +2,8 @@
  * NeuroNerds design tokens: the one place for colours, type, radii and elevation.
  * Values match the Figma file "NeuroNerds" (variables and effect styles); see DESIGN.md.
  * Variable names are the code syntax set on each Figma variable (var(--ink), var(--line)...).
- * Loaded by the study station (web/index.html, served as /tokens.css) and by the
- * standalone EEG dashboard (preprocessing/dashboard/index.html, as ../../web/tokens.css).
+ * Loaded by the study station (web/index.html, served as /shared/tokens.css) and by the
+ * standalone EEG dashboard (preprocessing/dashboard/index.html, as ../../shared/tokens.css).
  * Fonts: both pages also link IBM Plex Sans + IBM Plex Mono from Google Fonts.
  */
 :root {

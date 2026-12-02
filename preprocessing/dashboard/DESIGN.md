@@ -348,15 +348,15 @@ Prototype: flow start `NeuroNerds · Study station` (`9:2`). Wired: sidebar Dash
 
 **Two dashboard pages, one design.** The EEG dashboard appears in two places:
 - `web/index.html` (the station's Dashboard menu) is the live page. It is served by `server.py` and connected to the backend, and it loads fresh data and runs **Refresh**.
-- `preprocessing/dashboard/index.html` is for display only: a static page, opened from disk, showing the last `data.js` that was built. It has no backend.
+- `preprocessing/dashboard/index.html` is for display only: a static page, opened from disk, showing the last `shared/eeg_data.js` that was built. It has no backend.
 
 Keep their design in sync:
-- Shared UI goes in `preprocessing/dashboard/app.js` and `style.css` (scoped under `.dash`). Shared tokens go in `web/tokens.css`. Both pages load all three.
+- Both pages read only from `shared/`: `eeg_data.js` (data), `eeg_dashboard.js` + `eeg_dashboard.css` (the dashboard, rules scoped under `.dash`) and `tokens.css`. Neither page loads anything from the other's folder.
 - Host-specific markup (top bar, brand, page heading) is mirrored by hand in the other page.
 - Live and backend features (Refresh, progress, anything calling `/api/...`) belong to the station only. Don't add them to the standalone page.
 
 
-Code tokens live in `web/tokens.css` (loaded by the study station and by the standalone dashboard). Variable names are the WEB code syntax set on each Figma variable, so Figma Dev Mode and the CSS agree. Chart colours (`--grid`, `--axis`, `--band`, `--c-*`, `--tone-*`, `--div-*`) are defined on `.dash` in `preprocessing/dashboard/style.css`.
+Code tokens live in `shared/tokens.css` (loaded by the study station and by the standalone dashboard). Variable names are the WEB code syntax set on each Figma variable, so Figma Dev Mode and the CSS agree. Chart colours (`--grid`, `--axis`, `--band`, `--c-*`, `--tone-*`, `--div-*`) are defined on `.dash` in `shared/eeg_dashboard.css`.
 
 | Figma token | CSS variable |
 |---|---|

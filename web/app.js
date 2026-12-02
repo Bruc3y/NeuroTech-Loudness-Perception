@@ -311,8 +311,8 @@ function loadScript(src) {
   });
 }
 
-// EEG results from preprocessing/: make_dashboard.py writes preprocessing/dashboard/data.js
-// (window.EEG_DATA) and the server serves it at /dashboard/data.js. Re-read on every visit,
+// EEG results: preprocessing/make_dashboard.py writes shared/eeg_data.js (window.EEG_DATA), the one
+// file both dashboard pages read; the server serves it at /shared/eeg_data.js. Re-read on every visit,
 // so re-running make_dashboard.py only needs the Dashboard menu item clicked again.
 let dashboardRequest = 0;
 async function showDashboard() {
@@ -326,10 +326,10 @@ async function showDashboard() {
   const before = justRefreshed;
   justRefreshed = null;
   try {
-    if (!window.EEGDashboard) await loadScript('/dashboard/app.js');
+    if (!window.EEGDashboard) await loadScript('/shared/eeg_dashboard.js');
     document.querySelector('script[data-eeg-data]')?.remove();
     delete window.EEG_DATA;
-    const data = await loadScript(`/dashboard/data.js?t=${Date.now()}`);
+    const data = await loadScript(`/shared/eeg_data.js?t=${Date.now()}`);
     data.dataset.eegData = '';
   } catch (error) {
     if (ticket !== dashboardRequest || view !== 'dashboard') return;

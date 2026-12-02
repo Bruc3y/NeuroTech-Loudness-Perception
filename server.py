@@ -26,15 +26,24 @@ ASSET_ROUTES = {"/assets/manifest.json"} | {item["path"] for item in STIMULI["im
 PHASES = {"setup", "screening", "discrimination", "ranking", "review", "psychopy", "main", "complete", "aborted"}
 RECORDINGS = ROOT / "recordings"
 TASK_SCRIPT = ROOT / "psychopy_pilot.py"
-# The EEG dashboard lives with the preprocessing code; make_dashboard.py rewrites data.js there.
-DASHBOARD = ROOT / "preprocessing" / "dashboard"
-DASHBOARD_ROUTES = {"/dashboard/app.js": ("app.js", "text/javascript; charset=utf-8"),
-                    "/dashboard/data.js": ("data.js", "text/javascript; charset=utf-8"),
-                    "/dashboard/style.css": ("style.css", "text/css; charset=utf-8")}
+# shared/ holds what both dashboard pages use (this site and preprocessing/dashboard/index.html):
+# the data make_dashboard.py writes, the dashboard renderer and styles, and the design tokens.
+SHARED = ROOT / "shared"
+SHARED_ROUTES = {"/shared/eeg_data.js": ("eeg_data.js", "text/javascript; charset=utf-8"),
+                 "/shared/eeg_dashboard.js": ("eeg_dashboard.js", "text/javascript; charset=utf-8"),
+                 "/shared/eeg_dashboard.css": ("eeg_dashboard.css", "text/css; charset=utf-8"),
+                 "/shared/tokens.css": ("tokens.css", "text/css; charset=utf-8")}
 TASK = {}  # The one native PsychoPy process this server launched most recently.
 # Dashboard refresh: runs pipeline.py, then make_dashboard.py, with the preprocessing venv's Python.
 PREPROCESSING = ROOT / "preprocessing"
 REFRESH_STEPS = (("Processing recordings", "pipeline.py"), ("Building the dashboard", "make_dashboard.py"))
+# While preprocessing/pilot.py exists (short pilot recordings only), it builds the dashboard instead of
+# make_dashboard.py, with a lower minimum of clean epochs per level. Deleting it restores the normal step.
+PILOT_STEP = ("Building the dashboard (pilot settings)", "pilot.py")
+
+
+def refresh_steps():
+    return (REFRESH_STEPS[0], PILOT_STEP) if (PREPROCESSING / PILOT_STEP[1]).is_file() else REFRESH_STEPS
 REFRESH = {"state": "idle"}  # The most recent refresh: idle | running | done | failed
 REFRESH_LOCK = threading.Lock()
 # Sound discrimination rule for new sessions. Keep in step with DISC_* in web/app.js.
@@ -153,15 +162,15 @@ def dashboard_freshness():
     """Is the dashboard up to date with the recordings in DATA_DIR?
 
     New: an .edf whose name isn't in run_summary.csv (never processed).
-    Changed: an .edf modified after data.js was built.
-    Unbuilt: no data.js, or pipeline.py ran after the last make_dashboard.py.
+    Changed: an .edf modified after shared/eeg_data.js was built.
+    Unbuilt: no eeg_data.js, or pipeline.py ran after the last make_dashboard.py.
     """
     try:
         data_dir, out_dir = preprocessing_paths()
         recordings = sorted(data_dir.glob("*.edf"))
     except Exception:  # a broken config.py: say nothing rather than fail the status call
         return {"up_to_date": True, "new": [], "changed": [], "unbuilt": False, "checked": False}
-    data_js = DASHBOARD / "data.js"
+    data_js = SHARED / "eeg_data.js"
     built = data_js.stat().st_mtime if data_js.is_file() else None
     summary = out_dir / "run_summary.csv"
     processed = set()
@@ -189,13 +198,13 @@ def log_tail(path, lines=6):
         return ""
 
 
-def run_refresh(python, log_path):
+def run_refresh(python, log_path, steps=REFRESH_STEPS):
     # Fixed scripts in a fixed folder; nothing from the request is executed. Agg: never open plot windows.
     env = dict(os.environ, MPLBACKEND="Agg", PYTHONUNBUFFERED="1")
     error = None
     try:
         with log_path.open("wb") as log:
-            for index, (label, script) in enumerate(REFRESH_STEPS, start=1):
+            for index, (label, script) in enumerate(steps, start=1):
                 with REFRESH_LOCK:
                     REFRESH.update(step=label, step_index=index)
                 code = subprocess.run([str(python), script], cwd=str(PREPROCESSING), env=env,
@@ -220,10 +229,11 @@ def start_refresh():
             raise PermissionError("The dashboard is already refreshing.")
         log_path.parent.mkdir(parents=True, exist_ok=True)
         REFRESH.clear()
-        REFRESH.update(state="running", step=REFRESH_STEPS[0][0], step_index=1, steps=len(REFRESH_STEPS),
+        steps = refresh_steps()
+        REFRESH.update(state="running", step=steps[0][0], step_index=1, steps=len(steps),
                        started_at=now(), finished_at=None, error=None, log_tail=None,
                        log="preprocessing/output/dashboard_refresh.log")
-    threading.Thread(target=run_refresh, args=(python, log_path), daemon=True).start()
+    threading.Thread(target=run_refresh, args=(python, log_path, steps), daemon=True).start()
     return refresh_status()
 
 
@@ -398,11 +408,11 @@ class Handler(SimpleHTTPRequestHandler):
                     raise FileNotFoundError("Route not found")
             if route.startswith("/api/"):
                 raise FileNotFoundError("Route not found")
-            if route in DASHBOARD_ROUTES:
-                name, content_type = DASHBOARD_ROUTES[route]
-                path = DASHBOARD / name
+            if route in SHARED_ROUTES:
+                name, content_type = SHARED_ROUTES[route]
+                path = SHARED / name
                 if not path.is_file():
-                    raise FileNotFoundError("No dashboard " + name + ". Run pipeline.py, then make_dashboard.py, in preprocessing/.")
+                    raise FileNotFoundError("No shared/" + name + " yet. Click Refresh on the dashboard (it runs pipeline.py, then make_dashboard.py).")
                 body = path.read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", content_type)
@@ -411,7 +421,7 @@ class Handler(SimpleHTTPRequestHandler):
                 self.wfile.write(body)
                 return
             # Serve only the app assets; collected data is outside this directory.
-            if unquote(route) not in {"/", "/index.html", "/app.js", "/style.css", "/tokens.css", "/favicon.svg"} | ASSET_ROUTES:
+            if unquote(route) not in {"/", "/index.html", "/app.js", "/style.css", "/favicon.svg"} | ASSET_ROUTES:
                 raise FileNotFoundError("File not found")
             super().do_GET()
         except FileNotFoundError as error:

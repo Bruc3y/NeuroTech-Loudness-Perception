@@ -18,4 +18,5 @@ preprocessing/.venv/
 preprocessing/output/
 preprocessing/data/
 preprocessing/dashboard/data.js
+shared/eeg_data.js
 preprocessing/test-files/output/

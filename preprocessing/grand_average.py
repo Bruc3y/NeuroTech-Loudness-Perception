@@ -13,6 +13,8 @@ Description:
      
 """
 
+import warnings
+
 import mne 
 import numpy as np
 import pandas as pd
@@ -51,7 +53,7 @@ def combine(evokeds):
     """
     return mne.combine_evoked(evokeds, weights = "nave") if evokeds else None
 
-def average_across(evokeds, comment): 
+def average_across(evokeds, comment, chans = None): 
     """
     Description: 
         Average ERPs ACROSS participants, each participant counting equally. 
@@ -61,15 +63,20 @@ def average_across(evokeds, comment):
     Input: 
         evokeds: list of mne.Evoked, one per participant
         comment: str. Name for the result 
+        chans:   list of str, optional. The channels (and their order) of the result. compute() passes the same 
+                 list for every level, so all grand averages share one channel list and can be saved in one 
+                 file. A channel no participant has at this level stays in, as NaN with 0 participants. 
+                 Default: every channel any of these participants has. 
     
     Output: 
         grand: mne.Evoked. The grand average. grand.name = number of participants. 
         n_per_channel: disct{channel: number of participants contributing}
     """
 
-    chans = []
-    for ev in evokeds: 
-        chans += [c for c in ev.ch_names if c not in chans]
+    if chans is None: 
+        chans = []
+        for ev in evokeds: 
+            chans += [c for c in ev.ch_names if c not in chans]
 
     times = evokeds[0].times
     stack = np.full((len(evokeds), len(chans), len(times)), np.nan)
@@ -79,7 +86,10 @@ def average_across(evokeds, comment):
                 stack[i, j] = ev.data[ev.ch_names.index(c)]
 
     info = mne.create_info(chans, evokeds[0].info["sfreq"], "eeg")
-    grand = mne.EvokedArray(np.nanmean(stack, axis=0), info, tmin = times[0], nave = len(evokeds), comment = comment)
+    with warnings.catch_warnings():     # a channel with no participants at this level averages to NaN on purpose
+        warnings.simplefilter("ignore", RuntimeWarning)
+        mean = np.nanmean(stack, axis=0)
+    grand = mne.EvokedArray(mean, info, tmin = times[0], nave = len(evokeds), comment = comment)
     grand.set_montage(cfg.MONTAGE, on_missing = "ignore")
     return grand, {c: int(np.sum(~np.isnan(stack[:, j, 0]))) for j, c in enumerate(chans)}
 
@@ -120,10 +130,19 @@ def compute():
         if ev is not None: 
             levels.setdefault("all_tones", {})[p] = ev
 
+    #One channel list for every level: participants can lack different channels (dropped as bad), and a level
+    #can leave a participant out (too few epochs). Without this, a level could lack a channel that the others
+    #have, and the dashboard (which reads every channel at every level) would break. A channel with no
+    #participants at a level stays in as NaN, with 0 in counts. 
+    all_chans = []
+    for evs in parts.values(): 
+        for ev in evs.values(): 
+            all_chans += [c for c in ev.ch_names if c not in all_chans]
+
     grand, counts, rows = {}, {}, []
 
     for name, by_p in levels.items():
-        grand[name], counts[name] = average_across(list(by_p.values()), name)
+        grand[name], counts[name] = average_across(list(by_p.values()), name, all_chans)
         kind = "tone" if name in cfg.EVENT_ID else "all" if name == "all_tones" else "group"
 
         for p, ev in by_p.items():
