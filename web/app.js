@@ -47,6 +47,8 @@ function randomAssignment() {
 const rankingGain = levelDb => Math.round(0.1 * Math.pow(10, (levelDb - 70) / 20) * 1e6) / 1e6;
 const rankingAudioPath = () => stimuli.audio['70'];
 let rankingPlaying = null;
+// Main-task loudness rating: 1 = quietest ... RATING_MAX = loudest. Keep in step with RATING_MAX in psychopy_pilot.py.
+const RATING_MAX = 5;
 let session = null;
 let station = null;
 let stimuli = null;
@@ -516,7 +518,7 @@ function renderPage() {
     shell('Image and tone task', 'View the image, hear the tone, then rate its perceived loudness.', `
       <section class="panel task-panel"><div class="panel-top"><span>Trial <b class="mono">${pad(s.ratings.length+1)} / ${s.schedule.length}</b></span><span>Browser simulation</span></div><div class="progress-track"><span style="width:${s.ratings.length/s.schedule.length*100}%"></span></div>
       ${busy || readyForAnswer ? `<div class="stimulus-frame">${artwork(trial)}</div>` : '<div class="trial-ready"><div class="fixation">+</div><h2>Ready for the next trial</h2><p>The image appears first. A tone follows one to two seconds later.</p></div>'}
-      ${readyForAnswer ? `<form id="rating-form"><fieldset class="rating-field"><legend>How loud did the tone feel?</legend><div class="rating-options">${[1,2,3,4,5,6,7].map(value=>`<label><input type="radio" name="rating" value="${value}" required><span>${value}</span></label>`).join('')}</div><div class="scale-labels"><span>Very quiet</span><span>Very loud</span></div></fieldset><div class="center"><button class="button primary" type="submit">${s.ratings.length===s.schedule.length-1?'Finish session':'Save rating & continue'}<span>→</span></button></div></form>` : `<div class="center">${primary(busy?'Playing trial…':'Begin trial', 'main-play', busy?'disabled':'')}</div>`}
+      ${readyForAnswer ? `<form id="rating-form"><fieldset class="rating-field"><legend>How loud did the tone feel?</legend><div class="rating-options">${Array.from({length: RATING_MAX}, (_, i) => i + 1).map(value=>`<label><input type="radio" name="rating" value="${value}" required><span>${value}</span></label>`).join('')}</div><div class="scale-labels"><span>1 · Quietest</span><span>${RATING_MAX} · Loudest</span></div></fieldset><div class="center"><button class="button primary" type="submit">${s.ratings.length===s.schedule.length-1?'Finish session':'Save rating & continue'}<span>→</span></button></div></form>` : `<div class="center">${primary(busy?'Playing trial…':'Begin trial', 'main-play', busy?'disabled':'')}</div>`}
       <p class="task-footnote">Browser simulation · no triggers · 70–90 dB-labeled WAVs · playback gain 0.1 · uncalibrated</p></section>${s.ratings.length === 0 && !busy && !readyForAnswer ? taskPanel() : ''}`);
   }
   if (['complete','aborted'].includes(s.phase)) shell(s.phase==='complete'?'Session complete':'Session ended early', 'Responses and the event log are saved on this computer.', `

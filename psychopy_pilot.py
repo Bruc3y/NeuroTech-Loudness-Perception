@@ -23,6 +23,10 @@ from station_common import (make_schedule, inventory, SOA_RANGE_S, ITI_RANGE_S,
 ID_PATTERN = r"[A-Za-z0-9]{1,32}"
 SESSION_PATTERN = r"sub-(" + ID_PATTERN + r")_ses-([0-9]{2,3})"
 ID_HELP = "use 1-32 letters and numbers only (no spaces, underscores or hyphens), e.g. P001."
+# Loudness rating after each tone: 1 = quietest ... 5 = loudest. Runs before December 2026 used 1-7.
+# Keep in step with RATING_MAX in web/app.js.
+RATING_MIN, RATING_MAX = 1, 5
+RATING_KEYS = [str(value) for value in range(RATING_MIN, RATING_MAX + 1)]
 
 
 def parse_args(argv=None):
@@ -150,6 +154,8 @@ def main():
                 "playback_gain": gain, "status": "prepared", "eeg_recording_verified": False,
                 "acoustic_calibration_verified": False, "physical_onsets_measured": False,
                 "baseline_seconds": 30, "tone_seconds": 1,
+                "rating_scale": {"min": RATING_MIN, "max": RATING_MAX,
+                                 "labels": {str(RATING_MIN): "quietest", str(RATING_MAX): "loudest"}},
                 "image_to_tone_soa_range_s": list(SOA_RANGE_S),
                 "post_response_iti_range_s": list(ITI_RANGE_S),
                 "pre_image_fixation_s": 1.0,
@@ -333,7 +339,7 @@ def main():
                      "First: 30 seconds looking quietly at +.\n"
                      f"Then: {len(schedule)} image + one-second tone trials.\n"
                      f"Audio: {audio_device['name']}\n"
-                     "Rate loudness with keys 1-7. ESC stops and saves.\n\n"
+                     f"Rate loudness with keys {RATING_MIN}-{RATING_MAX}. ESC stops and saves.\n\n"
                      "SPACE begins. No sound plays before you begin.")
         text.draw()
         win.flip()
@@ -382,7 +388,8 @@ def main():
                 picture.draw()
                 win.flip()
             phase(fixation.draw, 0.25)
-            text.text = "How loud was the tone?\n\n1 = very quiet                 7 = very loud\n\nPress a number from 1 to 7."
+            text.text = (f"How loud was the tone?\n\n{RATING_MIN} = quietest                 {RATING_MAX} = loudest\n\n"
+                         f"Press a number from {RATING_MIN} to {RATING_MAX}.")
             event.clearEvents()
             response_clock = core.Clock()
             text.draw()
@@ -392,7 +399,7 @@ def main():
             keys = []
             while not keys:
                 tick()
-                keys = event.getKeys(keyList=list("1234567"), timeStamped=response_clock)
+                keys = event.getKeys(keyList=RATING_KEYS, timeStamped=response_clock)
                 core.wait(0.001)
             key, rt = keys[0]
             # A very fast response must not truncate or overwrite the prompt pulse.
