@@ -131,6 +131,86 @@ class SessionTests(unittest.TestCase):
             finally:
                 station.DASHBOARD = original
 
+    def refresh_in(self, folder, fail_script=None):
+        """Point the server at a fake preprocessing folder whose venv Python logs each script it runs."""
+        station.PREPROCESSING = Path(folder)
+        python = station.PREPROCESSING / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        fail = 'if [ "$1" = "%s" ]; then echo "Traceback: boom"; exit 3; fi\n' % fail_script if fail_script else ""
+        python.write_text("#!/bin/sh\n" + fail + 'echo "$1" >> ran.txt\necho "ran $1"\n')
+        python.chmod(0o755)
+        station.REFRESH.clear()
+        station.REFRESH["state"] = "idle"
+
+    def wait_for_refresh(self):
+        for _ in range(100):
+            status = self.call("/api/dashboard/refresh")[1]
+            if status["state"] != "running":
+                return status
+            threading.Event().wait(0.05)
+        self.fail("refresh did not finish")
+
+    def test_dashboard_refresh_runs_pipeline_then_make_dashboard(self):
+        original = station.PREPROCESSING
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                station.PREPROCESSING = Path(folder)
+                status, body = self.call("/api/dashboard/refresh", {})
+                self.assertEqual(status, 404)  # no preprocessing/.venv yet
+                self.assertIn(".venv", body["error"])
+                self.refresh_in(folder)
+                self.assertEqual(self.call("/api/dashboard/refresh")[1]["state"], "idle")
+                status, body = self.call("/api/dashboard/refresh", {})
+                self.assertEqual((status, body["state"], body["steps"]), (202, "running", 2))
+                done = self.wait_for_refresh()
+                self.assertEqual((done["state"], done["error"]), ("done", None))
+                self.assertEqual((Path(folder) / "ran.txt").read_text().split(), ["pipeline.py", "make_dashboard.py"])
+                self.assertIn("ran make_dashboard.py", (Path(folder) / "output" / "dashboard_refresh.log").read_text())
+            finally:
+                station.PREPROCESSING = original
+
+    def test_dashboard_refresh_stops_at_failed_step(self):
+        original = station.PREPROCESSING
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                self.refresh_in(folder, fail_script="pipeline.py")
+                self.assertEqual(self.call("/api/dashboard/refresh", {})[0], 202)
+                done = self.wait_for_refresh()
+                self.assertEqual(done["state"], "failed")
+                self.assertIn("pipeline.py", done["error"])
+                self.assertIn("Traceback: boom", done["log_tail"])
+                self.assertFalse((Path(folder) / "ran.txt").exists())  # make_dashboard.py never ran
+            finally:
+                station.PREPROCESSING = original
+
+    def test_dashboard_freshness_follows_data_dir(self):
+        original = (station.PREPROCESSING, station.DASHBOARD)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            try:
+                station.PREPROCESSING, station.DASHBOARD = root, root / "dashboard"
+                (root / "config.py").write_text("from pathlib import Path\nROOT = Path(__file__).resolve().parent\n"
+                                                "DATA_DIR = ROOT / 'data' / 'raw'\nOUT_DIR = ROOT / 'output'\n")
+                for sub in ("data/raw", "output", "dashboard"):
+                    (root / sub).mkdir(parents=True)
+                (root / "data/raw/P001.edf").write_bytes(b"x")
+                fresh = lambda: self.call("/api/dashboard/refresh")[1]["freshness"]
+                self.assertEqual((fresh()["up_to_date"], fresh()["new"], fresh()["unbuilt"]), (False, ["P001"], True))
+                (root / "output/run_summary.csv").write_text("file,status\nP001,OK\n")
+                (root / "dashboard/data.js").write_text("window.EEG_DATA = {};")
+                self.assertTrue(fresh()["up_to_date"])
+                (root / "data/raw/P002.edf").write_bytes(b"x")             # a new recording is saved
+                self.assertEqual((fresh()["up_to_date"], fresh()["new"]), (False, ["P002"]))
+                (root / "output/run_summary.csv").write_text("file,status\nP001,OK\nP002,OK\n")
+                built = (root / "dashboard/data.js").stat().st_mtime
+                import os
+                os.utime(root / "output/run_summary.csv", (built - 10, built - 10))
+                os.utime(root / "data/raw/P002.edf", (built - 10, built - 10))
+                os.utime(root / "data/raw/P001.edf", (built + 10, built + 10))  # re-exported after the build
+                self.assertEqual((fresh()["up_to_date"], fresh()["changed"]), (False, ["P001"]))
+            finally:
+                station.PREPROCESSING, station.DASHBOARD = original
+
     def test_full_72_trial_export_and_saved_order(self):
         _, session = self.call('/api/sessions', {'participant': 'FULL72'})
         state = session['state']

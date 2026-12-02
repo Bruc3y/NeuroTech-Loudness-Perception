@@ -3,30 +3,33 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Loudness Perception ・ EEG Dashboard
-    </title>
+    <title>NeuroNerds · EEG dashboard</title>
 
-    <!-- Shared colours and fonts: the same file the study station uses. -->
+    <!-- IBM Plex, then the shared tokens (the same file the study station uses), then the dashboard's own rules. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="../../web/tokens.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body class="dash dash-standalone">
-    <header class="site-header">
-        <div class="wrap">
-            <p class="eyebrow">Neurotech ・ Loudness Perception</p>
+    <header class="topbar">
+        <div class="brand-area">
+            <span class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M19 45V19M45 45V19" stroke-width="6"/><path d="M26 21V31M32 23.5V40.5M38 33V43" stroke-width="4.4"/></g></svg></span><span class="wordmark">NeuroNerds<small>Loudness perception</small></span></span>
+        </div>
+        <span class="crumb">EEG dashboard</span>
+    </header>
+
+    <div class="wrap">
+        <div class="page-heading">
             <h1>EEG dashboard</h1>
             <p class="meta" id="meta"></p>
         </div>
-        <nav class="tabs wrap" id="tabs" aria-label="Pages"></nav>
-    </header>
-
-    <main class="wrap" id="page"></main>
+        <nav class="tabs" id="tabs" aria-label="Dashboard pages"></nav>
+        <main id="page"></main>
+    </div>
 
     <div class="tooltip" id="tooltip" role="status" hidden></div>
-
-    <footer class="wrap site-footer">
-        Build from <code>data.js</code>, written by <code>make_dashboard.py</code>. Change the look in <code>style.css</code>.
-    </footer>
 
     <script src="data.js"></script>
     <script src="app.js"></script>

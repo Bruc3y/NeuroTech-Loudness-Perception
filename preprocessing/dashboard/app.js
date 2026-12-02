@@ -50,9 +50,13 @@ function cssColour(name){
     return getComputedStyle(ROOT_EL).getPropertyValue(name).trim();
 }
 
-const HALF = 540;
+// Drawing widths match the card's inner width at desktop size, so chart text is drawn ~1:1.
+const FULL = 1080;   // full-width card: 1120 content - 2 × 20 padding
+const HALF = 512;    // half-width card: (1120 - 16 gap) / 2 - 2 × 20 padding
 const fmt = (v, digits = 1) => (v === null || v === undefined || Number.isNaN(v) ? "-": Number(v).toFixed(digits));
 const toneVar = (i) => `--tone-${Math.min(i+1, 6)}`;
+const toneName = (t) => t === "all_tones" ? "All tone levels" : String(t).replace(/^tone_(\d+)$/, "Tone $1");   // "tone_3" -> "Tone 3"
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // A scale turns a data value into a pixel position
 function linearScale([d0, d1], [r0, r1]){
@@ -143,13 +147,13 @@ function legend(items){
 */
 
 function lineChart(opts){
-    const W = opts.width || 760;
-    const H = opts.height || 260;
+    const W = opts.width || FULL;
+    const H = opts.height || 280;
     const m = {top: 14, right: 16, bottom: opts.xLabel ? 38 : 22, left: opts.yLabel ? 52 : 40};
     const box = h("div", {class: "chart"});
     const shown = opts.series.filter((sr) => sr.inLegend !== false);
 
-    if (opts.legend !== false && shown.length > 1) box.append(legend(shown));
+    if (opts.legend !== false && shown.length > 0) box.append(legend(shown));
 
     const svg = s(null, "svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": opts.title || "line chart" });
     box.append(svg);
@@ -246,7 +250,7 @@ function lineChart(opts){
      yLabel, height, width    
 */
 function barChart(opts) {
-    const W = opts.width || 760, H = opts.height || 240, m = { top: 22, right: 12, bottom: 28, left: 48 };
+    const W = opts.width || FULL, H = opts.height || 240, m = { top: 22, right: 12, bottom: 28, left: 48 };
     const box = h("div", { class: "chart" });
 
     if (opts.stacks.length > 1) box.append(legend(opts.stacks.map((st) => ({ ...st, box: true }))));
@@ -343,7 +347,7 @@ function windowMeans(erpData, times, [from, to]) {
 // columns: [{key, label, num: true/ false, digits, render: (row) => node}]
 function table(columns, rows) {
     return h("div", { class: "table-wrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, columns.map((col) => h("th", {}, col.label)))),
+        h("thead", {}, h("tr", {}, columns.map((col) => h("th", { class: col.num ? "num" : null }, col.label)))),
         h("tbody", {}, rows.map((row) => h("tr", {}, columns.map((col) =>
             h("td", { class: col.num ? "num" : null },
                 col.render ? col.render(row) : col.num ? fmt(row[col.key], col.digits ?? 1) : row[col.key]))))),
@@ -356,6 +360,11 @@ function section(title, desc, ...children) {
 
 function card(title, desc, ...children) {
     return h("div", { class: "card" }, title ? h("h3", {}, title) : null, desc ? h("p", { class: "card-desc" }, desc) : null, ...children);
+}
+
+// Status badge: icon + word, never colour alone
+function badge(ok) {
+    return h("span", { class: `badge ${ok ? "ok" : "fail"}` }, ok ? "✓ OK" : "✕ Failed");
 }
 
 function stat(value, label) {
@@ -381,14 +390,20 @@ function channelPicker(channels, current, onChange) {
 }
 
 // A card whose content is redrawn whenever the channel changes
+// title may be a function of the channel, for titles like "Grand-average ERP · C3 · all tone levels"
 function channelCard(title, desc, channels, draw) {
     const body = h("div", {});
     let current = channels.includes("C3") ? "C3" : channels[0];
-    const redraw = () => body.replaceChildren(draw(current));
-    const c = card(title, desc, channelPicker(channels, current, (ch) => { current = ch; redraw(); }), body);
+    const heading = h("h3", {});
+    const redraw = () => {
+        heading.textContent = typeof title === "function" ? title(current) : title;
+        body.replaceChildren(draw(current));
+    };
+    const c = card(null, desc, channelPicker(channels, current, (ch) => { current = ch; redraw(); }), body);
 
+    c.prepend(heading);
     redraw();
-    
+
     return c;
 }
 
@@ -399,83 +414,88 @@ function renderOverview(){
     const ok = O.summary.filter((r) => r.status === "OK").length;
     const failed = O.summary.length - ok;
     const chans = Object.keys(O.grand.all_tones.data).filter((c) => DATA.erp_channels.includes(c));
+    const trendChans = O.trend_channels.join("/");
 
     const summaryCols = [
         { label: "Recording", render: (r) => DATA.participants.some((p) => p.subject === r.file) ? h("a", { href: `#${PREFIX}p/${encodeURIComponent(r.file)}` }, r.file) : r.file },
-        { label: "Status", render: (r) => r.status === "OK" ? h("span", { class: "badge ok" }, "✓ OK")
-            : h("div", {}, h("span", { class: "badge fail" }, "✕ Failed"), h("div", { class: "fail-msg" }, r.status.replace("FAILED: ", ""))) },
+        { label: "Status", render: (r) => r.status === "OK" ? badge(true)
+            : h("div", {}, badge(false), h("div", { class: "fail-msg" }, r.status.replace("FAILED: ", ""))) },
         { key: "bad_channels", label: "Bad channels" },
-        { key: "ica_removed", label: "ICA removed" },
-        ...O.tones.map((t) => ({ key: t, label: `${t} kept`, num: true, render: (r) => r[t] })),
+        { key: "ica_removed", label: "ICs removed" },
+        ...O.tones.map((t) => ({ key: t, label: toneName(t), num: true, render: (r) => r[t] })),
     ];
 
-    return h("div", {},
+    return h("div", { class: "page-body" },
         h("div", { class: "stats" },
-            stat(ok, "recordings processed"),
-            stat(failed, failed === 1 ? "recording failed" : "recordings failed"),
-            stat(O.grand.all_tones.n, "participants in the grand average"),
-            stat(O.tones.length, "tone levels")),
+            stat(ok, "Recordings processed"),
+            stat(failed, "Recordings failed"),
+            stat(O.grand.all_tones.n, "Participants in grand average"),
+            stat(O.tones.length, "Tone levels")),
 
-        section("Recordings", "Every file in DATA_DIR. Click a name to open its page. Epochs read kept/total per tone.",
+        section("Recordings", "Epochs kept / total, per tone level.",
             card(null, null, table(summaryCols, O.summary))),
 
-        section("Is there an auditory response?",
-            "All tones pooled. Grey lines are individual participants, blue is their average. A dip at ~100 ms (N1) and a bump at ~200 ms (P2) shared by most grey lines means a reliable response.",
-            channelCard("All tones pooled", null, chans, (ch) => lineChart({
-            x: O.t, height: 280, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "µV", yUnit: "µV", xUnit: "ms",
+        section("Auditory ERP",
+            "Grey lines are individual participants.",
+            channelCard((ch) => `Grand-average ERP · ${ch} · all tone levels`, null, chans, (ch) => lineChart({
+            x: O.t, height: 280, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
             series: [
                 ...Object.entries(O.pooled_by_participant).filter(([, d]) => d[ch]).map(([p, d]) =>
-                ({ name: p, values: d[ch], color: "--c-person", width: 1.2, inLegend: false })),
-                { name: `Grand average (${O.grand.all_tones.n_per_channel[ch]} participants)`, values: O.grand.all_tones.data[ch], color: "--c-mean", width: 2.8 },
+                ({ name: p, values: d[ch], color: "--c-person", width: 1, inLegend: false })),
+                { name: `Grand average (n = ${O.grand.all_tones.n_per_channel[ch]})`, values: O.grand.all_tones.data[ch], color: "--c-mean", width: 2 },
             ],
         }))),
 
-        section("Does loudness change the response?",
-            "Grand averages by tone group and by individual tone. If the tones run quiet to loud, louder tones should give a deeper N1 and a taller P2.",
+        section("ERP by tone level",
+            `Light = quietest, dark = loudest. Groups: ${Object.entries(O.groups).map(([g, m]) => `${g} = ${m.map(toneName).join(", ")}`).join("; ")}.`,
             h("div", { class: "grid-2" },
-            channelCard("Tone groups", Object.entries(O.groups).map(([g, m]) => `${g}: ${m.join(", ")}`).join(" · "), chans, (ch) => lineChart({
-                width: HALF, x: O.t, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "µV", yUnit: "µV", xUnit: "ms",
-                series: Object.keys(O.groups).map((g, i, all) => ({ name: g, values: O.grand[g].data[ch], width: 2.4,
+            channelCard((ch) => `Grand-average ERP · ${ch} · tone groups`, null, chans, (ch) => lineChart({
+                width: HALF, x: O.t, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+                series: Object.keys(O.groups).map((g, i, all) => ({ name: g, values: O.grand[g].data[ch], width: 2,
                 color: all.length === 2 ? ["--c-quieter", "--c-louder"][i] : toneVar(Math.round((i * 5) / Math.max(all.length - 1, 1))) })),
             })),
 
-            channelCard("Every tone", "Light = quietest, dark = loudest.", chans, (ch) => lineChart({
-                width: HALF, x: O.t, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "µV", yUnit: "µV", xUnit: "ms",
-                series: O.tones.map((t, i) => ({ name: t, values: O.grand[t].data[ch], color: toneVar(i), width: 1.8 })),
+            channelCard((ch) => `Grand-average ERP · ${ch} · each tone level`, null, chans, (ch) => lineChart({
+                width: HALF, x: O.t, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+                series: O.tones.map((t, i) => ({ name: toneName(t), values: O.grand[t].data[ch], color: toneVar(i), width: 1.6 })),
             }))),
 
-            h("div", { class: "grid-2" }, ["N1", "P2"].map((comp) => card(`${comp} by tone`,
-            `Mean amplitude in the ${comp} window, averaged over ${O.trend_channels.join("/")}. Grey = each participant, blue = mean.`,
-            
+            h("div", { class: "grid-2" }, ["N1", "P2"].map((comp) => card(`${comp} mean amplitude · ${trendChans} · by tone level`,
+            `${comp} window: ${DATA.windows[comp].join("–")} ms. Grey = each participant, blue = mean.`,
+
             lineChart({
-                width: HALF, x: O.tones.map((_, i) => i), xTicks: O.tones.map((t, i) => ({ x: i, label: t })), dots: true, height: 230,
-                yLabel: "µV", yUnit: "µV", yDigits: 2,
+                width: HALF, x: O.tones.map((_, i) => i), xTicks: O.tones.map((t, i) => ({ x: i, label: toneName(t) })), dots: true, height: 232,
+                yLabel: "Amplitude (µV)", yUnit: "µV", yDigits: 2,
                 series: [
-                ...Object.entries(O.trend[comp]).map(([p, v]) => ({ name: p, values: v, color: "--c-person", width: 1.2 })),
+                ...Object.entries(O.trend[comp]).map(([p, v]) => ({ name: p, values: v, color: "--c-person", width: 1 })),
                 { name: "Mean", values: O.tones.map((_, i) => {
                     const vals = Object.values(O.trend[comp]).map((v) => v[i]).filter((v) => v !== null);
                     return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-                }), color: "--c-mean", width: 2.8 },
+                }), color: "--c-mean", width: 2 },
                 ],
                 legend: false,
             }))))),
 
-        section("Where on the head?", "Grand average, all tones pooled: mean amplitude per sensor in each window. Only 7 sensors, so read these as rough trends.",
+        section("Scalp distribution", "Mean amplitude per sensor in each window, grand average of all tone levels.",
             h("div", { class: "grid-2" }, ["N1", "P2"].map((comp) => card(null, null,
             headMap(DATA.participants[0].positions, windowMeans(O.grand.all_tones.data, O.t, DATA.windows[comp]), `${comp} window (${DATA.windows[comp].join("–")} ms)`))))),
 
-        section("Grand-average peak table", "N1/P2 measured on the grand averages. n_participants = participants averaged.",
-            channelCard("Peaks", null, chans, (ch) => table([
-                { key: "condition", label: "Level" }, { key: "component", label: "Component" },
+        section("Grand-average peaks", null,
+            channelCard((ch) => `N1/P2 peaks · ${ch} · grand average`, null, chans, (ch) => table([
+                { key: "condition", label: "Level", render: (r) => toneName(r.condition) }, { key: "component", label: "Component" },
                 { key: "peak_latency_ms", label: "Peak latency (ms)", num: true, digits: 0 },
                 { key: "peak_uv", label: "Peak (µV)", num: true, digits: 2 }, { key: "mean_uv", label: "Mean (µV)", num: true, digits: 2 },
-                { key: "n_participants", label: "n", num: true, digits: 0 },
+                { key: "n_participants", label: "Participants", num: true, digits: 0 },
             ], O.grand_peaks.filter((r) => r.channel === ch)))),
 
-        section("Settings", null, card(null, null, h("details", {}, h("summary", {}, "Every setting from config.py"),
-            table([{ key: "k", label: "Setting" }, { key: "v", label: "Value" }],
-                Object.entries(DATA.settings).map(([k, v]) => ({ k, v: typeof v === "object" ? JSON.stringify(v) : String(v) })))))),
+        settingsSection(),
         );
+}
+
+function settingsSection() {
+    return section("Pipeline settings", null, card(null, null, h("details", {}, h("summary", {}, "config.py"),
+        table([{ key: "k", label: "Setting" }, { key: "v", label: "Value" }],
+            Object.entries(DATA.settings).map(([k, v]) => ({ k, v: typeof v === "object" ? JSON.stringify(v) : String(v) }))))));
 }
 
 //Participant tab
@@ -496,66 +516,161 @@ function renderParticipant(P) {
         ],
     })));
 
-    return h("div", {},
+    return h("div", { class: "page-body" },
     h("div", { class: "stats" },
-        stat(`${Math.round((100 * kept) / total)}%`, `epochs kept (${kept}/${total})`),
-        stat(info.bad_channels.length ? info.bad_channels.join(", ") : "none", "bad channels"),
-        stat(info.ica_removed.length, `ICA component(s) removed of ${info.n_ica_components}`),
-        stat(P.blinks.per_minute ?? "–", "blinks per minute"),
-        stat(`${Math.round(info.duration_s / 60)} min`, "recording length")),
+        stat(`${Math.round((100 * kept) / total)}%`, `Epochs kept (${kept}/${total})`),
+        stat(info.bad_channels.length ? info.bad_channels.join(", ") : "None", "Bad channels"),
+        stat(`${info.ica_removed.length} of ${info.n_ica_components}`, "ICs removed"),
+        stat(P.blinks.per_minute ?? "–", "Blinks per minute"),
+        stat(`${Math.round(info.duration_s / 60)} min`, "Recording length")),
 
-    section("Signal before and after cleaning",
-        "Ten seconds of every channel. Grey = raw (offset removed), blue = after filtering, ICA and dropping bad channels. Solid vertical lines are tones, dotted are other events.",
-        card(null, null, legend([{ name: "Before", color: "--c-before" }, { name: "After", color: "--c-after" }]), snippetRows)),
+    section("EEG before and after cleaning",
+        "After = filtered, ICA applied, bad channels dropped. Solid vertical lines: tones; dotted: other events.",
+        card(`EEG · ${P.subject} · all channels · 10 s`, null, legend([{ name: "Before", color: "--c-before" }, { name: "After", color: "--c-after" }]), snippetRows)),
 
-    h("div", { class: "grid-2" },
-        card("Frequency content", "Averaged over channels. The 60 Hz spike should vanish and everything above 30 Hz drop away; 1–15 Hz (where N1/P2 lives) should be unchanged.",
+    section("Cleaning checks", null, h("div", { class: "grid-2" },
+        card("Power spectrum · mean of channels · before/after cleaning", null,
         lineChart({
             width: HALF, x: P.spectrum.f, xLog: true, height: 250, xLabel: "Frequency (Hz, log scale)", yLabel: "Power (dB)", xUnit: "Hz", yUnit: "dB", xDigits: 1,
             markers: [{ x: DATA.settings.H_FREQ, label: "low-pass" }, { x: DATA.settings.NOTCH, label: "notch" }],
             series: [{ name: "Before", values: P.spectrum.before, color: "--c-before" }, { name: "After", values: P.spectrum.after, color: "--c-after" }],
         })),
         
-        card("Blink removal", P.blinks.t ? `Average of ${P.blinks.n} blinks at F3. If ICA worked, the blue line is close to flat.` : "Too few blinks found to plot.",
+        card("Blink ERP · F3 · before/after ICA", P.blinks.t ? `Average of ${P.blinks.n} blinks.` : "Too few blinks found to plot.",
         P.blinks.t ? lineChart({
-            width: HALF, x: P.blinks.t, height: 250, onset: true, xLabel: "Time from blink (ms)", yLabel: "µV", yUnit: "µV", xUnit: "ms",
+            width: HALF, x: P.blinks.t, height: 250, onset: true, xLabel: "Time from blink (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
             series: [{ name: "Before ICA", values: P.blinks.before.F3 || Object.values(P.blinks.before)[0], color: "--c-before" },
                     { name: "After ICA", values: P.blinks.after.F3 || Object.values(P.blinks.after)[0], color: "--c-after" }],
-        }) : null)),
+        }) : null))),
 
-    section("Epochs", `Epochs are rejected when any channel swings more than ${P.epochs.reject_uv} µV. Loss should be similar across tones; if the loud tones lose more, the participant may be flinching.`,
+    section("Epochs", `Rejected when any channel exceeds ${P.epochs.reject_uv} µV peak-to-peak.`,
         h("div", { class: "grid-2" },
-        card("Kept vs dropped per tone", null, barChart({
-            width: HALF, categories: tones, labels: (i) => `${ep[tones[i]].kept}/${ep[tones[i]].total}`, yLabel: "Epochs",
+        card("Epochs · kept vs dropped · by tone level", null, barChart({
+            width: HALF, categories: tones.map(toneName), labels: (i) => `${ep[tones[i]].kept}/${ep[tones[i]].total}`, yLabel: "Epochs",
             stacks: [{ name: "Kept", values: tones.map((t) => ep[t].kept), color: "--c-kept" },
                     { name: "Dropped", values: tones.map((t) => ep[t].total - ep[t].kept), color: "--c-dropped" }],
         })),
 
-        card("Channels that caused drops", "One channel far above the rest points to a bad sensor; similar bars mean whole-head artifacts (movement).",
+        card("Dropped epochs · by channel", null,
             barChart({
             width: HALF, categories: Object.keys(P.epochs.drop_reasons), yLabel: "Epochs",
             labels: (i) => Object.values(P.epochs.drop_reasons)[i],
             stacks: [{ name: "Drops", values: Object.values(P.epochs.drop_reasons), color: "--c-dropped" }],
             })))),
 
-    section("ERPs", "One line per tone; light = quietest, dark = loudest. Few trials per tone make single-participant ERPs noisy: compare with the pooled line and the Overview.",
-        channelCard("ERP per tone", null, erpChans, (ch) => lineChart({
-        x: P.erp.t, height: 290, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "µV", yUnit: "µV", xUnit: "ms",
+    section("Auditory ERP", "Light = quietest, dark = loudest; black = all tone levels.",
+        channelCard((ch) => `ERP · ${P.subject} · ${ch} · each tone level`, null, erpChans, (ch) => lineChart({
+        x: P.erp.t, height: 280, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
         series: [
-            ...tones.filter((t) => P.erp.conditions[t]).map((t, i) => ({ name: `${t} (n=${P.erp.conditions[t].nave})`, values: P.erp.conditions[t].data[ch], color: toneVar(i), width: 1.6 })),
-            { name: `All tones pooled (n=${P.erp.conditions.all_tones.nave})`, values: P.erp.conditions.all_tones.data[ch], color: "--ink", width: 2.6 },
+            ...tones.filter((t) => P.erp.conditions[t]).map((t, i) => ({ name: `${toneName(t)} (n = ${P.erp.conditions[t].nave})`, values: P.erp.conditions[t].data[ch], color: toneVar(i), width: 1.6 })),
+            { name: `All tone levels (n = ${P.erp.conditions.all_tones.nave})`, values: P.erp.conditions.all_tones.data[ch], color: "--ink", width: 2 },
         ],
         })),
         h("div", { class: "grid-2" }, ["N1", "P2"].map((comp) => card(null, null,
-        headMap(P.positions, windowMeans(P.erp.conditions.all_tones.data, P.erp.t, DATA.windows[comp]), `${comp} window, all tones pooled`))))),
+        headMap(P.positions, windowMeans(P.erp.conditions.all_tones.data, P.erp.t, DATA.windows[comp]), `${comp} window, all tone levels`))))),
 
-    section("Peak table", null, channelCard("Peaks", null, erpChans, (ch) => table([
-        { key: "condition", label: "Tone" }, { key: "component", label: "Component" },
+    section("N1/P2 peaks", null, channelCard((ch) => `N1/P2 peaks · ${P.subject} · ${ch}`, null, erpChans, (ch) => table([
+        { key: "condition", label: "Tone level", render: (r) => toneName(r.condition) }, { key: "component", label: "Component" },
         { key: "peak_latency_ms", label: "Peak latency (ms)", num: true, digits: 0 },
         { key: "peak_uv", label: "Peak (µV)", num: true, digits: 2 }, { key: "mean_uv", label: "Mean (µV)", num: true, digits: 2 },
         { key: "n_epochs", label: "Epochs", num: true, digits: 0 },
     ], P.peaks.filter((r) => r.channel === ch)))),
     );
+}
+
+// Participant picker: the tab row is "Overview" + "Participants [n] ⌄". The second tab opens a
+// popover with a search box and one row per recording (ID, epochs kept, bad channels, status).
+// Failed recordings are listed too, flagged, but have no page to open.
+const CHEVRON_DOWN = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
+const SEARCH_ICON = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>';
+let picker = null;   // {button, label, count, dot, menu, search, list}
+
+function iconSpan(svg, cls) {
+    const span = h("span", { class: cls });
+    span.innerHTML = svg;
+    return span;
+}
+
+function participantMeta(P) {
+    const counts = Object.values(P.epochs.counts);
+    const kept = counts.reduce((a, c) => a + c.kept, 0), total = counts.reduce((a, c) => a + c.total, 0);
+    const bad = P.info.bad_channels;
+    const badText = bad.length === 1 ? ` · bad channel ${bad[0]}` : bad.length ? ` · ${bad.length} bad channels` : "";
+    return `${kept}/${total} epochs kept${badText}`;
+}
+
+function participantRows() {
+    const rows = DATA.participants.map((P) => ({ id: P.subject, meta: participantMeta(P), ok: true,
+        href: `#${PREFIX}p/${encodeURIComponent(P.subject)}` }));
+    for (const r of DATA.overview.summary) {
+        if (r.status !== "OK" && !rows.some((row) => row.id === r.file)) rows.push({ id: r.file, meta: r.status.replace("FAILED: ", ""), ok: false });
+    }
+    return rows;
+}
+
+function openPicker(open) {
+    if (!picker) return;
+    picker.menu.hidden = !open;
+    picker.button.setAttribute("aria-expanded", String(open));
+    if (open) { picker.search.value = ""; filterPicker(); picker.search.focus(); }
+}
+
+function filterPicker() {
+    const q = picker.search.value.trim().toLowerCase();
+    let shown = 0;
+    picker.list.querySelectorAll(".pm-row").forEach((row) => {
+        const match = !q || row.dataset.id.toLowerCase().includes(q);
+        row.hidden = !match;
+        if (match) shown++;
+    });
+    picker.empty.hidden = shown > 0;
+}
+
+function buildTabs() {
+    const rows = participantRows();
+    const button = h("button", { type: "button", class: "tab", "aria-haspopup": "true", "aria-expanded": "false", "aria-controls": "participant-menu" });
+    const dot = h("span", { class: "status-dot", hidden: "" });
+    const label = h("span", {}, "Participants");
+    const count = h("span", { class: "count" }, DATA.participants.length);
+    button.append(dot, label, count, iconSpan(CHEVRON_DOWN, "chevron"));
+
+    const search = h("input", { type: "search", placeholder: "Search by ID or filename", "aria-label": "Search participants", autocomplete: "off" });
+    const list = h("div", { class: "pm-list", role: "list" },
+        rows.map((r) => h(r.ok ? "a" : "div", { class: `pm-row${r.ok ? "" : " disabled"}`, role: "listitem", href: r.href || null, "data-id": r.id,
+            "aria-disabled": r.ok ? null : "true", title: r.ok ? null : "Failed recordings have no page" },
+            h("span", { class: "pm-text" }, h("span", { class: "pm-name" }, r.id), h("span", { class: "pm-meta" }, r.meta)),
+            badge(r.ok))));
+    const empty = h("p", { class: "pm-empty", hidden: "" }, "No match.");
+    const menu = h("div", { class: "participant-menu", id: "participant-menu", hidden: "" },
+        h("div", { class: "pm-header" }, plural(rows.length, "participant", "participants")),
+        h("div", { class: "pm-search" }, iconSpan(SEARCH_ICON, "pm-search-icon"), search),
+        list, empty);
+
+    button.addEventListener("click", () => openPicker(menu.hidden));
+    search.addEventListener("input", filterPicker);
+    search.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown") { event.preventDefault(); list.querySelector("a.pm-row:not([hidden])")?.focus(); }
+    });
+    menu.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") { openPicker(false); button.focus(); }
+    });
+    list.addEventListener("click", (event) => { if (event.target.closest("a.pm-row")) openPicker(false); });
+
+    picker = { button, label, count, dot, menu, search, list, empty };
+    TABS_EL.replaceChildren(
+        h("a", { class: "tab", href: `#${PREFIX}overview` }, "Overview"),
+        h("div", { class: "tab-menu" }, button, menu),
+    );
+}
+
+// One listener for the page's lifetime (mount can run many times in the station): close on outside click.
+let outsideListener = false;
+function listenOutside() {
+    if (outsideListener) return;
+    outsideListener = true;
+    document.addEventListener("click", (event) => {
+        if (picker && !picker.menu.hidden && !event.target.closest(".tab-menu")) openPicker(false);
+    });
 }
 
 //Tabs and page switching: The address bar decides what page get displayed:
@@ -566,12 +681,22 @@ function route() {
     if (PREFIX && hash.startsWith(PREFIX)) hash = hash.slice(PREFIX.length);
     else if (PREFIX && hash === PREFIX.replace(/\/$/, "")) hash = "";
     const P = DATA.participants.find((p) => `p/${p.subject}` === hash);
-    const current = `#${PREFIX}${P ? `p/${encodeURIComponent(P.subject)}` : "overview"}`;
-    TABS_EL.querySelectorAll("a").forEach((a) => {
-        const active = a.getAttribute("href") === current;
-        a.classList.toggle("active", active);
-        if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+
+    const overview = TABS_EL.querySelector("a.tab");
+    overview.classList.toggle("active", !P);
+    if (!P) overview.setAttribute("aria-current", "page"); else overview.removeAttribute("aria-current");
+    // The participant tab names who is being viewed: "● Participant · P007 ⌄"
+    picker.button.classList.toggle("active", !!P);
+    picker.label.textContent = P ? `Participant · ${P.subject}` : "Participants";
+    picker.count.hidden = !!P;
+    picker.dot.hidden = !P;
+    picker.list.querySelectorAll(".pm-row").forEach((row) => {
+        const selected = !!P && row.dataset.id === P.subject;
+        row.classList.toggle("selected", selected);
+        if (selected) row.setAttribute("aria-current", "page"); else row.removeAttribute("aria-current");
     });
+    openPicker(false);
+
     hideTooltip();
     PAGE_EL.replaceChildren(P ? renderParticipant(P) : renderOverview());
 }
@@ -580,8 +705,8 @@ function route() {
    opts: { root, page, tabs, meta, tooltip, data, prefix }
      root    : element with the .dash class (colours are read from it)
      page    : element the pages are drawn into
-     tabs    : element the Overview / participant links go into
-     meta    : optional element for "N participant(s) · generated ..."
+     tabs    : element the Overview tab and the participant picker go into
+     meta    : optional element for "N participants · processed ..."
      tooltip : the hover tooltip element
      data    : the EEG_DATA object (default window.EEG_DATA)
      prefix  : hash prefix for links (default "")
@@ -604,14 +729,10 @@ function mount(opts) {
         { from: DATA.windows.P2[0], to: DATA.windows.P2[1], label: "P2" },
     ];
 
-    if (opts.meta) opts.meta.textContent = `${DATA.participants.length} participant(s) · generated ${DATA.generated}`;
+    if (opts.meta) opts.meta.textContent = `${plural(DATA.participants.length, "participant", "participants")} · processed ${DATA.generated}`;
 
-    TABS_EL.replaceChildren(
-        h("a", { href: `#${PREFIX}overview` }, "Overview"),
-        h("span", { class: "tab-group" }, "Participants"),
-        ...DATA.participants.map((p) => h("a", { href: `#${PREFIX}p/${encodeURIComponent(p.subject)}` }, p.subject)),
-    );
-
+    buildTabs();
+    listenOutside();
     route();
     return true;
 }
