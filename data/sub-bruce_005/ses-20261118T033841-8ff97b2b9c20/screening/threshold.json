@@ -1,6 +1,6 @@
 {
   "estimate_delta_db": 10,
-  "method": "12-trial demo, two-down one-up staircase; last four tested deltas averaged",
+  "method": "12-trial demo, weighted up-down staircase (start 6 dB; -0.5 dB per correct, +1.5 dB per error; 0.5-10 dB); last four tested deltas averaged",
   "validated": false,
   "eligibility": "not_assessed",
   "review": {

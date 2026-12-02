@@ -2,10 +2,24 @@
    EEG dashboard: draws every chart and table from window.EEG_DATA
    (written by make_dashboard.py into data.js). No libraries: charts are
    plain SVG. Colours come from the CSS variables in style.css.
+
+   Two hosts use this file:
+     - dashboard/index.html (standalone; opened straight from disk)
+     - the study station (web/index.html), which loads it from the server
+       and calls window.EEGDashboard.mount(...) inside its own layout.
    ===================================================================== 
 */
 
-const DATA = window.EEG_DATA;
+(function () {
+
+let DATA = null;          // window.EEG_DATA at mount time
+let ROOT_EL = document.documentElement;   // element carrying the .dash colour tokens
+let PAGE_EL = null;       // where pages are drawn
+let TABS_EL = null;       // where the tab links go
+let PREFIX = "";          // hash prefix: "" standalone (#overview), "dashboard/" in the station
+let ERP_BANDS = [];
+let tooltip = null;
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Make an HTML element
@@ -33,7 +47,7 @@ function s(parent, tag, attrs = {}){
 
 // Read a colour defined in style.css
 function cssColour(name){
-    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return getComputedStyle(ROOT_EL).getPropertyValue(name).trim();
 }
 
 const HALF = 540;
@@ -78,8 +92,7 @@ function extent(arrays){
     return lo === Infinity ? [0, 1]: [lo, hi];
 }
 
-// Tooltip
-const tooltip = document.getElementById("tooltip");
+// Tooltip (the element is set by mount)
 
 function showTooltip(event, title, rows){
     tooltip.replaceChildren(
@@ -103,7 +116,7 @@ function showTooltip(event, title, rows){
     tooltip.style.top = `${y}px`;
 }
 
-function hideTooltip(){tooltip.hidden = true;}
+function hideTooltip(){ if (tooltip) tooltip.hidden = true; }
 
 // Legend: items: [{name, color: "--css-var", box: true/ false}]
 function legend(items){
@@ -379,10 +392,6 @@ function channelCard(title, desc, channels, draw) {
     return c;
 }
 
-const ERP_BANDS = [
-    { from: DATA.windows.N1[0], to: DATA.windows.N1[1], label: "N1" },
-    { from: DATA.windows.P2[0], to: DATA.windows.P2[1], label: "P2" },
-];
 
 //Overview tab
 function renderOverview(){
@@ -392,7 +401,7 @@ function renderOverview(){
     const chans = Object.keys(O.grand.all_tones.data).filter((c) => DATA.erp_channels.includes(c));
 
     const summaryCols = [
-        { label: "Recording", render: (r) => DATA.participants.some((p) => p.subject === r.file) ? h("a", { href: `#p/${r.file}` }, r.file) : r.file },
+        { label: "Recording", render: (r) => DATA.participants.some((p) => p.subject === r.file) ? h("a", { href: `#${PREFIX}p/${encodeURIComponent(r.file)}` }, r.file) : r.file },
         { label: "Status", render: (r) => r.status === "OK" ? h("span", { class: "badge ok" }, "✓ OK")
             : h("div", {}, h("span", { class: "badge fail" }, "✕ Failed"), h("div", { class: "fail-msg" }, r.status.replace("FAILED: ", ""))) },
         { key: "bad_channels", label: "Bad channels" },
@@ -534,7 +543,7 @@ function renderParticipant(P) {
         x: P.erp.t, height: 290, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "µV", yUnit: "µV", xUnit: "ms",
         series: [
             ...tones.filter((t) => P.erp.conditions[t]).map((t, i) => ({ name: `${t} (n=${P.erp.conditions[t].nave})`, values: P.erp.conditions[t].data[ch], color: toneVar(i), width: 1.6 })),
-            { name: `All tones pooled (n=${P.erp.conditions.all_tones.nave})`, values: P.erp.conditions.all_tones.data[ch], color: "--text", width: 2.6 },
+            { name: `All tones pooled (n=${P.erp.conditions.all_tones.nave})`, values: P.erp.conditions.all_tones.data[ch], color: "--ink", width: 2.6 },
         ],
         })),
         h("div", { class: "grid-2" }, ["N1", "P2"].map((comp) => card(null, null,
@@ -549,33 +558,77 @@ function renderParticipant(P) {
     );
 }
 
-//Tabs and page switching: The address bar decides what page get displayed: #overview, or #p/<recording name>
+//Tabs and page switching: The address bar decides what page get displayed:
+// #<PREFIX>overview, or #<PREFIX>p/<recording name>. A bare #<PREFIX> (or no hash) is the overview.
 function route() {
-    const hash = decodeURIComponent(location.hash.slice(1)) || "overview";
+    if (!DATA || !PAGE_EL) return;
+    let hash = decodeURIComponent(location.hash.slice(1));
+    if (PREFIX && hash.startsWith(PREFIX)) hash = hash.slice(PREFIX.length);
+    else if (PREFIX && hash === PREFIX.replace(/\/$/, "")) hash = "";
     const P = DATA.participants.find((p) => `p/${p.subject}` === hash);
-    document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#${P ? `p/${P.subject}` : "overview"}`));
+    const current = `#${PREFIX}${P ? `p/${encodeURIComponent(P.subject)}` : "overview"}`;
+    TABS_EL.querySelectorAll("a").forEach((a) => {
+        const active = a.getAttribute("href") === current;
+        a.classList.toggle("active", active);
+        if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
     hideTooltip();
-    document.getElementById("page").replaceChildren(P ? renderParticipant(P) : renderOverview());
-    window.scrollTo(0, 0);
+    PAGE_EL.replaceChildren(P ? renderParticipant(P) : renderOverview());
 }
 
-function init() {
+/* Draw the dashboard.
+   opts: { root, page, tabs, meta, tooltip, data, prefix }
+     root    : element with the .dash class (colours are read from it)
+     page    : element the pages are drawn into
+     tabs    : element the Overview / participant links go into
+     meta    : optional element for "N participant(s) · generated ..."
+     tooltip : the hover tooltip element
+     data    : the EEG_DATA object (default window.EEG_DATA)
+     prefix  : hash prefix for links (default "")
+   Returns false when there is no data. The host calls route() on hashchange. */
+function mount(opts) {
+    DATA = opts.data || window.EEG_DATA || null;
+    ROOT_EL = opts.root || document.documentElement;
+    PAGE_EL = opts.page;
+    TABS_EL = opts.tabs;
+    PREFIX = opts.prefix || "";
+    tooltip = opts.tooltip;
+
     if (!DATA) {
-        document.getElementById("page").append(h("p", {}, "No data found. Run make_dashboard.py, then reload this page."));
-        return;
+        PAGE_EL.replaceChildren(h("p", {}, "No data found. Run make_dashboard.py, then reload this page."));
+        return false;
     }
-    
-    document.getElementById("meta").textContent =
-        `${DATA.participants.length} participant(s) · generated ${DATA.generated}`;
-    
-    document.getElementById("tabs").append(
-        h("a", { href: "#overview" }, "Overview"),
+
+    ERP_BANDS = [
+        { from: DATA.windows.N1[0], to: DATA.windows.N1[1], label: "N1" },
+        { from: DATA.windows.P2[0], to: DATA.windows.P2[1], label: "P2" },
+    ];
+
+    if (opts.meta) opts.meta.textContent = `${DATA.participants.length} participant(s) · generated ${DATA.generated}`;
+
+    TABS_EL.replaceChildren(
+        h("a", { href: `#${PREFIX}overview` }, "Overview"),
         h("span", { class: "tab-group" }, "Participants"),
-        ...DATA.participants.map((p) => h("a", { href: `#p/${p.subject}` }, p.subject)),
+        ...DATA.participants.map((p) => h("a", { href: `#${PREFIX}p/${encodeURIComponent(p.subject)}` }, p.subject)),
     );
 
-    window.addEventListener("hashchange", route);
-    route();    
+    route();
+    return true;
 }
 
-init();
+window.EEGDashboard = { mount, route, hideTooltip };
+
+// Standalone page (dashboard/index.html): draw straight away and follow the hash.
+if (document.body.classList.contains("dash-standalone")) {
+    const go = () => { route(); window.scrollTo(0, 0); };
+    mount({
+        root: document.body,
+        page: document.getElementById("page"),
+        tabs: document.getElementById("tabs"),
+        meta: document.getElementById("meta"),
+        tooltip: document.getElementById("tooltip"),
+    });
+    window.addEventListener("hashchange", go);
+}
+
+})();

@@ -2,8 +2,8 @@
   "id": "20261118T033841-8ff97b2b9c20",
   "participant": "bruce_005",
   "created_at": "2026-11-18T03:38:41.875737+00:00",
-  "updated_at": "2026-11-18T03:40:05.989835+00:00",
-  "revision": 41,
+  "updated_at": "2026-12-02T01:22:31.102353+00:00",
+  "revision": 43,
   "mode": "demo",
   "protocol": {
     "version": "prototype-0.4-72-balanced-jittered-soa",
@@ -29,7 +29,7 @@
     "acoustic_calibration_verified": false
   },
   "state": {
-    "phase": "main",
+    "phase": "aborted",
     "screening": {
       "difficulty": "No",
       "symptoms": "No",
@@ -1276,8 +1276,37 @@
         "browser_ms": 105607.4,
         "event": "psychopy_launch_requested",
         "detail": "{}"
+      },
+      {
+        "utc": "2026-12-02T01:22:21.111Z",
+        "browser_ms": 151.5,
+        "event": "ranking_assignment_created",
+        "detail": "{\"assignment\":{\"A\":80,\"B\":75,\"C\":85,\"D\":70,\"E\":90},\"source\":\"browser\"}"
+      },
+      {
+        "utc": "2026-12-02T01:22:28.401Z",
+        "browser_ms": 7441.8,
+        "event": "session_paused",
+        "detail": "{}"
+      },
+      {
+        "utc": "2026-12-02T01:22:31.093Z",
+        "browser_ms": 10133.7,
+        "event": "session_aborted",
+        "detail": "{}"
       }
     ],
-    "activeTask": null
+    "activeTask": null,
+    "ranking": {
+      "ranks": {},
+      "plays": {},
+      "assignment": {
+        "A": 80,
+        "B": 75,
+        "C": 85,
+        "D": 70,
+        "E": 90
+      }
+    }
   }
 }

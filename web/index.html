@@ -5,6 +5,8 @@
   <meta name="theme-color" content="#990000">
   <title>NeuroNerds · Study station</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/dashboard/style.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -13,6 +15,11 @@
       <a class="brand" href="/" aria-label="NeuroNerds home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M19 45V19M45 45V19" stroke-width="6"/><path d="M26 21V31M32 23.5V40.5M38 33V43" stroke-width="4.4"/></g></svg></span><span>NeuroNerds<small>LOUDNESS PERCEPTION</small></span></a>
       <p class="sidebar-label">Session</p>
       <nav id="step-list" aria-label="Session progress"></nav>
+      <nav class="view-nav" aria-label="Menu">
+        <p class="sidebar-label">Menu</p>
+        <a href="#session" data-view="session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10M9 12h10M9 19h10"/><path d="M4 5h1M4 12h1M4 19h1"/></svg><span>Session</span></a>
+        <a href="#dashboard" data-view="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h3l2.5-6 4 12 4-12 2.5 6h4"/></svg><span>Dashboard</span></a>
+      </nav>
     </aside>
     <div class="workspace">
       <header class="topbar"><div id="breadcrumb">Study station <span>/</span> New session</div><div class="header-right"><span class="mode-tag">SIMULATION</span></div></header>
