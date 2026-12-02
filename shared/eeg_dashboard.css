@@ -18,6 +18,7 @@
   --c-mean:var(--accent-blue);      /* the grand average / mean */
   --c-kept:var(--accent-blue);
   --c-dropped:#dc3c3d;
+  --c-trace:var(--ink-soft);        /* EEG traces in the whole-recording view */
 
   /* Per-tone-level ramps: not yet approved in DESIGN.md (open item 5). Unchanged until a
      ramp derived from --accent-blue is agreed. */
@@ -266,10 +267,20 @@
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:16px;
 }
+.dash .grid-3 {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:16px;
+}
 @media(max-width:820px) {
-  .dash .grid-2 {
+  .dash .grid-2,.dash .grid-3 {
     grid-template-columns:1fr;
   }
+}
+.dash .section-stack {
+  display:flex;
+  flex-direction:column;
+  gap:16px;
 }
 
 /* Headline numbers: a row of stat cards, gap 16 */
@@ -568,4 +579,74 @@
   height:10px;
   border-radius:var(--radius-xs);
   display:inline-block;
+}
+
+/* Whole-recording view: stacked channels, trial labels, trigger-code stems, drag-to-zoom */
+.dash .rec-toolbar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  min-height:24px;
+}
+.dash .rec-toolbar .legend {
+  margin:0;
+}
+.dash .rec-zoom {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  color:var(--muted);
+  font-family:var(--mono);
+  font-size:var(--fs-sm);
+  line-height:var(--lh-sm);
+}
+.dash .chip-button {
+  height:24px;
+  padding:0 12px;
+  border:1px solid var(--line-strong);
+  border-radius:var(--radius-full);
+  background:var(--paper);
+  font-family:var(--sans);
+  font-size:var(--fs-sm);
+  line-height:var(--lh-sm);
+  color:var(--ink);
+  cursor:pointer;
+}
+.dash .chip-button:hover {
+  border-color:var(--muted);
+}
+.dash .chip-button:focus-visible {
+  outline:2px solid var(--ink);
+  outline-offset:2px;
+}
+.dash .recording .zoom-area {
+  cursor:crosshair;
+}
+.dash .recording .ch-label {
+  fill:var(--ink);
+  font-family:var(--mono);
+  font-size:var(--fs-xs);
+}
+.dash .recording .ch-bad,.dash .recording .trial-label,.dash .recording .stem-label {
+  fill:var(--muted);
+  font-size:var(--fs-xs);
+}
+.dash .recording .event-line {
+  opacity:.25;
+}
+.dash .recording .stem {
+  stroke-width:1.5;
+  stroke:var(--c-before);
+}
+.dash .recording .stem.picture {
+  stroke:var(--ink);
+}
+.dash .recording .stem.tone {
+  stroke:var(--c-mean);
+}
+.dash .recording .selection {
+  fill:var(--accent-blue);
+  opacity:.12;
+  pointer-events:none;
 }

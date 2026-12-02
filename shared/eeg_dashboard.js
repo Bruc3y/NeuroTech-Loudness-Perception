@@ -53,6 +53,7 @@ function cssColour(name){
 // Drawing widths match the card's inner width at desktop size, so chart text is drawn ~1:1.
 const FULL = 1080;   // full-width card: 1120 content - 2 × 20 padding
 const HALF = 512;    // half-width card: (1120 - 16 gap) / 2 - 2 × 20 padding
+const THIRD = 322;   // third-width card: (1120 - 2 × 16 gap) / 3 - 2 × 20 padding
 const fmt = (v, digits = 1) => (v === null || v === undefined || Number.isNaN(v) ? "-": Number(v).toFixed(digits));
 const toneVar = (i) => `--tone-${Math.min(i+1, 6)}`;
 // Condition names from config.EVENT_ID: "70dB" -> "70 dB" (older data: "tone_3" -> "Tone 3").
@@ -298,7 +299,8 @@ function barChart(opts) {
 
 /* Scatter chart: one dot per point (e.g. per trial) plus optional lines on top.
    opts: points [{x, y, label}], pointColor "--css-var", pointName, pointRadius, jitter (x units),
-         lines [{name, x, values, color, width, dots}], xTicks [{x, label}], xLabel, yLabel, yUnit, width, height */
+         lines [{name, x, values, color, width, dots}], xTicks [{x, label}], xLabel, yLabel, yUnit, width, height,
+         yDomain [lo, hi] (optional; used as is, so several charts can share one y axis) */
 function scatterChart(opts) {
   const W = opts.width || FULL, H = opts.height || 280;
   const m = { top: 14, right: 16, bottom: opts.xLabel ? 38 : 24, left: opts.yLabel ? 52 : 40 };
@@ -312,8 +314,8 @@ function scatterChart(opts) {
   const xs = opts.xTicks.map((t) => t.x);
   const gap = xs.length > 1 ? Math.min(...xs.slice(1).map((v, i) => v - xs[i])) : 1;
   const [x0, x1] = [Math.min(...xs) - gap / 2, Math.max(...xs) + gap / 2];
-  let [y0, y1] = extent([opts.points.map((p) => p.y), ...(opts.lines || []).map((l) => l.values)]);
-  const padY = (y1 - y0) * 0.08 || 1; y0 -= padY; y1 += padY;
+  let [y0, y1] = opts.yDomain || extent([opts.points.map((p) => p.y), ...(opts.lines || []).map((l) => l.values)]);
+  if (!opts.yDomain) { const padY = (y1 - y0) * 0.08 || 1; y0 -= padY; y1 += padY; }
   const sx = linearScale([x0, x1], [m.left, W - m.right]);
   const sy = linearScale([y0, y1], [H - m.bottom, m.top]);
 
@@ -448,11 +450,16 @@ function channelPicker(channels, current, onChange) {
     return wrap;
 }
 
+// Default channel: the pre-chosen main measure (an average such as "C3/C4") when present, else C3
+const preferredChannel = (channels) => channels.find((c) => c.includes("/")) || (channels.includes("C3") ? "C3" : channels[0]);
+// Main measure first, then the single channels
+const mainFirst = (channels) => { const m = preferredChannel(channels); return [m, ...channels.filter((c) => c !== m)]; };
+
 // A card whose content is redrawn whenever the channel changes
 // title may be a function of the channel, for titles like "Grand-average ERP · C3 · all tone levels"
 function channelCard(title, desc, channels, draw) {
     const body = h("div", {});
-    let current = channels.includes("C3") ? "C3" : channels[0];
+    let current = preferredChannel(channels);
     const heading = h("h3", {});
     const redraw = () => {
         heading.textContent = typeof title === "function" ? title(current) : title;
@@ -483,35 +490,63 @@ function toneTicks(conds, values, unit) {
   });
 }
 
+// Picture categories present in amplitude rows, in CATEGORY_CODES order
+const categoryOrder = (rows) => { const have = new Set(rows.map((r) => r.category)); return Object.keys(CATEGORY_CODES()).filter((c) => have.has(c)); };
+const MAIN_NOTE = (chans) => chans.some((c) => c.includes("/")) ? ` ${chans.find((c) => c.includes("/"))} (the mean of those channels) is the main measure, chosen in advance; single channels are secondary.` : "";
+
 function amplitudeParticipant(P) {
   const A = P.amplitude;
   if (!A) return section("N1–P2 amplitude", "No amplitude data for this recording. Click Refresh in the study station.");
-  const chans = Object.keys(A.trials);
+  const chans = mainFirst(Object.keys(A.trials));
   const conds = Object.keys(A.level_values);
   const xTicks = toneTicks(conds, conds.map((c) => A.level_values[c]), A.level_unit);
-  const mainCh = chans.includes("C3") ? "C3" : chans[0];
-  const main = A.slopes.find((r) => r.channel === mainCh && r.measure === "n1p2_mean_uv");
+  const catLevels = A.category_levels || [];
+  const cats = categoryOrder(catLevels);
+  const counts = (P.by_category && P.by_category.counts) || {};
 
-  return section("N1–P2 amplitude",
-    `N1–P2 is a difference of two means: the average voltage in the P2 window (${DATA.windows.P2.join("–")} ms) minus the average in the N1 window (${DATA.windows.N1.join("–")} ms), on every kept trial. It is not a comparison between loudness levels; that is the slope: change ${perUnit(A.level_unit)}, adjusted for tone order. Its permutation p-value applies to this participant only.`,
-    h("div", { class: "stats" },
-      stat(main ? `${signed(main.slope_per_level)} µV` : "–", `N1–P2 slope · ${mainCh} (${perUnit(A.level_unit)})`),
-      stat(main ? fmtP(main.p_perm) : "–", "Permutation p · this participant"),
-      stat(main ? main.n_trials : "–", "Trials")),
-    channelCard((ch) => `N1–P2 · ${P.subject} · ${ch} · each trial`,
-      "Each dot is one trial: mean voltage in the P2 window minus the N1 window. The line averages them per tone.", chans, (ch) => {
-      const T = A.trials[ch];
-      const lv = A.levels.filter((r) => r.channel === ch);
-      const pick = (k) => conds.map((c) => (lv.find((r) => r.condition === c) || {})[k] ?? null);
-      return scatterChart({
+  return channelSection("N1–P2 amplitude",
+    `N1–P2 is a difference of two means: the average voltage in the P2 window (${DATA.windows.P2.join("–")} ms) minus the average in the N1 window (${DATA.windows.N1.join("–")} ms), on every kept trial. It is not a comparison between loudness levels; that is the slope: change ${perUnit(A.level_unit)}, adjusted for tone order. Its permutation p-value applies to this participant only.${MAIN_NOTE(chans)}`,
+    chans, (ch) => {
+    const T = A.trials[ch];
+    const main = A.slopes.find((r) => r.channel === ch && r.measure === "n1p2_mean_uv");
+    const lv = A.levels.filter((r) => r.channel === ch);
+    const pick = (k) => conds.map((c) => (lv.find((r) => r.condition === c) || {})[k] ?? null);
+    const point = (i) => ({ x: conds.indexOf(T.condition[i]) + 1, y: T.n1p2_mean_uv[i], label: `${toneName(T.condition[i])} · tone #${T.tone_number[i]}${T.category && T.category[i] ? ` · ${T.category[i]}` : ""}` });
+    const rows = [
+      h("div", { class: "stats" },
+        stat(main ? `${signed(main.slope_per_level)} µV` : "–", `N1–P2 slope · ${ch} (${perUnit(A.level_unit)})`),
+        stat(main ? fmtP(main.p_perm) : "–", "Permutation p · this participant"),
+        stat(main ? main.n_trials : "–", "Trials")),
+      card(`N1–P2 · ${P.subject} · ${ch} · each trial`, "Each dot is one trial. The line averages them per tone.", scatterChart({
         xTicks, yLabel: "N1–P2 (µV)", yUnit: "µV", yName: "N1–P2",
-        points: T.n1p2_mean_uv.map((y, i) => ({ x: conds.indexOf(T.condition[i]) + 1, y, label: `${toneName(T.condition[i])} · tone #${T.tone_number[i]}` })),
-        pointColor: "--c-person", pointName: "Each trial",
+        points: T.n1p2_mean_uv.map((_, i) => point(i)), pointColor: "--c-person", pointName: "Each trial",
         lines: [{ name: "Mean per tone", x: xTicks.map((t) => t.x), values: pick("n1p2_mean_uv"), color: "--c-mean" }],
-      });
-    }),
-    channelCard((ch) => `N1–P2 per tone · ${ch}`,
-      "Peak-to-peak: P2 peak minus N1 peak on the averaged ERP, the measure used in published loudness studies. Noise makes it larger than the mean, more so with few trials. A dash means no peak in the window.", chans, (ch) => table([
+      })),
+    ];
+
+    // The same measure split by picture category: three panels on one y axis, then a table
+    if (cats.length && T.category) {
+      const idx = (c) => T.n1p2_mean_uv.map((_, i) => i).filter((i) => T.category[i] === c);
+      const means = (c) => conds.map((cond) => (catLevels.find((r) => r.category === c && r.channel === ch && r.condition === cond) || {}).n1p2_mean_uv ?? null);
+      const domain = paddedExtent(cats.flatMap((c) => [idx(c).map((i) => T.n1p2_mean_uv[i]), means(c)]));
+      const slopeOf = (c) => (A.category_slopes || []).find((r) => r.category === c && r.channel === ch && r.measure === "n1p2_mean_uv") || {};
+      rows.push(
+        h("div", { class: "grid-3" }, cats.map((c) => card(`N1–P2 · ${ch} · ${c} · each trial`, null, scatterChart({
+          width: THIRD, height: 220, xTicks, yDomain: domain, yLabel: "N1–P2 (µV)", yUnit: "µV", yName: "N1–P2",
+          points: idx(c).map(point), pointColor: "--c-person", pointName: "Each trial",
+          lines: [{ name: "Mean per tone", x: xTicks.map((t) => t.x), values: means(c), color: "--c-mean" }],
+        })))),
+        card(`N1–P2 · ${ch} · by picture category`, null, table([
+          { label: "Category", render: (r) => capital(r.c) },
+          { label: "Epochs kept", num: true, render: (r) => counts[r.c] ? `${counts[r.c].kept}/${counts[r.c].total}` : "–" },
+          { label: "N1–P2, average of trials (µV)", num: true, render: (r) => fmt(meanOf(idx(r.c).map((i) => T.n1p2_mean_uv[i])), 2) },
+          { label: `Slope (µV ${perUnit(A.level_unit)})`, num: true, render: (r) => signed(slopeOf(r.c).slope_per_level) },
+          { label: "Permutation p", num: true, render: (r) => fmtP(slopeOf(r.c).p_perm) },
+        ], cats.map((c) => ({ c })))));
+    }
+
+    rows.push(
+      card(`N1–P2 per tone · ${ch}`, "Peak-to-peak: P2 peak minus N1 peak on the averaged ERP, the measure used in published loudness studies. Noise makes it larger than the mean, more so with few trials. A dash means no peak in the window.", table([
         { label: "Tone", render: (r) => toneName(r.condition) },
         // A separate Level column only when the tone's name doesn't already state it ("70 dB" does)
         ...(conds.every((c) => toneName(c) === `${A.level_values[c]} ${A.level_unit}`) ? [] :
@@ -520,51 +555,306 @@ function amplitudeParticipant(P) {
         { key: "n1p2_mean_uv", label: "N1–P2, average of trials (µV)", num: true, digits: 2 },
         { key: "n1p2_mean_sd_uv", label: "SD (µV)", num: true, digits: 2 },
         { key: "n1p2_peak_to_peak_uv", label: "Peak-to-peak (µV)", num: true, digits: 2 },
-      ], conds.map((c) => A.levels.find((r) => r.channel === ch && r.condition === c)).filter(Boolean))),
-      channelCard((ch) => `Loudness slopes · ${ch}`, "Peak-to-peak slope is descriptive: fitted to the per-tone averages.", chans, (ch) => table([
+      ], conds.map((c) => lv.find((r) => r.condition === c)).filter(Boolean))),
+      card(`Loudness slopes · ${ch}`, "Peak-to-peak slope is descriptive: fitted to the per-tone averages.", table([
         { label: "Measure", render: (r) => MEASURE_NAMES[r.measure] || r.measure },
         { label: `Slope (µV ${perUnit(A.level_unit)})`, num: true, render: (r) => signed(r.slope_per_level) },
         { label: "Permutation p", num: true, render: (r) => fmtP(r.p_perm) },
         { label: "Peak-to-peak slope", num: true, render: (r) => signed(r.slope_peak_to_peak) },
       ], A.slopes.filter((r) => r.channel === ch))));
+    return rows;
+  });
 }
 
 function amplitudeOverview(AO) {
   if (!AO) return section("N1–P2 amplitude across participants", "No amplitude data yet. Click Refresh in the study station.");
-  const chans = Object.keys(AO.levels_by_participant);
+  const chans = mainFirst(Object.keys(AO.levels_by_participant));
   const participants = [...new Set(AO.slopes.map((r) => r.participant))];
   const xTicks = toneTicks(AO.conditions, AO.level_values, AO.level_unit);
-  const mean = (arr) => { const v = arr.filter((x) => x !== null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const AC = AO.categories;
 
-  return section("N1–P2 amplitude across participants",
-    "Window means on every trial; each participant's p-value applies to that participant only; few trials per tone (published studies use about 70). The group test needs 3 or more participants.",
-    h("div", { class: "grid-2" },
-      channelCard((ch) => `N1–P2 · ${ch} · by tone`, "N1–P2 = P2 window mean − N1 window mean. Grey = each participant, blue = mean.", chans, (ch) => {
-        const byP = AO.levels_by_participant[ch];
-        return lineChart({
-          width: HALF, height: 248, x: xTicks.map((t) => t.x), xTicks, dots: true, yLabel: "N1–P2 (µV)", yUnit: "µV", yDigits: 2, legend: false,
-          series: [...Object.entries(byP).map(([p, d]) => ({ name: p, values: d.n1p2_mean_uv, color: "--c-person", width: 1 })),
-                   { name: "Mean", values: AO.conditions.map((_, i) => mean(Object.values(byP).map((d) => d.n1p2_mean_uv[i]))), color: "--c-mean", width: 2 }],
-        });
-      }),
-      channelCard((ch) => `N1–P2 slope · ${ch} · per participant`, null, chans, (ch) => {
-        const rows = AO.slopes.filter((r) => r.channel === ch && r.measure === "n1p2_mean_uv");
+  return channelSection("N1–P2 amplitude across participants",
+    `N1–P2 = P2 window mean − N1 window mean, on every trial. Each participant's p-value applies to that participant only. Group tests need 3 or more participants.${MAIN_NOTE(chans)}`,
+    chans, (ch) => {
+    const byP = AO.levels_by_participant[ch] || {};
+    const rows = [h("div", { class: "grid-2" },
+      card(`N1–P2 · ${ch} · by tone`, "Grey = each participant, blue = mean.", lineChart({
+        width: HALF, height: 248, x: xTicks.map((t) => t.x), xTicks, dots: true, yLabel: "N1–P2 (µV)", yUnit: "µV", yDigits: 2, legend: false,
+        series: [...Object.entries(byP).map(([p, d]) => ({ name: p, values: d.n1p2_mean_uv, color: "--c-person", width: 1 })),
+                 { name: "Mean", values: AO.conditions.map((_, i) => meanOf(Object.values(byP).map((d) => d.n1p2_mean_uv[i]))), color: "--c-mean", width: 2 }],
+      })),
+      card(`N1–P2 slope · ${ch} · per participant`, null, (() => {
+        const sl = AO.slopes.filter((r) => r.channel === ch && r.measure === "n1p2_mean_uv");
         const grp = AO.group.find((r) => r.channel === ch && r.measure === "n1p2_mean_uv") || {};
-        const ticks = participants.map((p, i) => ({ x: i + 1, label: p }));
         return scatterChart({
-          width: HALF, height: 248, xTicks: ticks, jitter: 0, yLabel: `Slope (µV ${perUnit(AO.level_unit)})`, yUnit: "µV", yName: "Slope",
-          points: rows.map((r) => ({ x: participants.indexOf(r.participant) + 1, y: r.slope_per_level, label: `${r.participant} · p = ${fmtP(r.p_perm)}` })),
+          width: HALF, height: 248, xTicks: participants.map((p, i) => ({ x: i + 1, label: p })), jitter: 0, yLabel: `Slope (µV ${perUnit(AO.level_unit)})`, yUnit: "µV", yName: "Slope",
+          points: sl.map((r) => ({ x: participants.indexOf(r.participant) + 1, y: r.slope_per_level, label: `${r.participant} · p = ${fmtP(r.p_perm)}` })),
           pointColor: "--c-mean", pointName: "Participant", pointRadius: 6,
           lines: grp.mean_slope != null ? [{ name: "Group mean", x: [0.6, participants.length + 0.4], values: [grp.mean_slope, grp.mean_slope], color: "--ink", width: 2, dots: false }] : [],
         });
-      })),
-    card("Group test · N1–P2 slope", null, table([
+      })()))];
+
+    // The same measure split by picture category
+    if (AC) {
+      const lines = (c) => Object.entries((AC.levels_by_participant[c] || {})[ch] || {});
+      const domain = paddedExtent(AC.categories.flatMap((c) => lines(c).map(([, v]) => v)));
+      rows.push(
+        h("div", { class: "grid-3" }, AC.categories.map((c) => card(`N1–P2 · ${ch} · ${c} · by tone`, null, lineChart({
+          width: THIRD, height: 220, x: xTicks.map((t) => t.x), xTicks, dots: true, yDomain: domain, legend: false,
+          yLabel: "N1–P2 (µV)", yUnit: "µV", yDigits: 2,
+          series: [...lines(c).map(([p, v]) => ({ name: p, values: v, color: "--c-person", width: 1 })),
+                   { name: "Mean", values: AO.conditions.map((_, i) => meanOf(lines(c).map(([, v]) => v[i]))), color: "--c-mean", width: 2 }],
+        })))),
+        card(`Group test · N1–P2 slope · ${ch} · by picture category`, null, table([
+          { label: "Category", render: (r) => capital(r.category) },
+          { key: "n_participants", label: "Participants", num: true, digits: 0 },
+          { key: "mean_n1p2_uv", label: "Mean N1–P2 (µV)", num: true, digits: 2 },
+          { label: `Mean slope (µV ${perUnit(AO.level_unit)})`, num: true, render: (r) => signed(r.mean_slope) },
+          { key: "sd_slope", label: "SD", num: true, digits: 3 },
+          { key: "t", label: "t", num: true, digits: 2 }, { label: "p", num: true, render: (r) => fmtP(r.p) },
+        ], AC.categories.map((c) => AC.group.find((r) => r.category === c && r.channel === ch)).filter(Boolean))));
+    }
+
+    rows.push(card("Group test · N1–P2 slope · all channels", null, table([
       { key: "channel", label: "Channel" }, { key: "n_participants", label: "Participants", num: true, digits: 0 },
       { label: `Mean slope (µV ${perUnit(AO.level_unit)})`, num: true, render: (r) => signed(r.mean_slope) },
       { key: "sd_slope", label: "SD", num: true, digits: 2 },
       { key: "t", label: "t", num: true, digits: 2 }, { label: "p", num: true, render: (r) => fmtP(r.p) },
       { key: "n_significant_individually", label: "Individually p < .05", num: true, digits: 0 },
-    ], AO.group.filter((r) => r.measure === "n1p2_mean_uv"))));
+    ], chans.map((c) => AO.group.find((r) => r.channel === c && r.measure === "n1p2_mean_uv")).filter(Boolean))));
+    return rows;
+  });
+}
+
+
+// ---- Whole recording: every channel plus the trigger codes, with drag-to-zoom ----
+const capital = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+const CATEGORY_CODES = () => DATA.settings.CATEGORY_CODES || { pleasant: 1, neutral: 2, unpleasant: 3 };
+const TONE_CODES = () => Object.values(DATA.settings.EVENT_ID || {});
+
+// What a trigger means, in words: "70 dB tone · pleasant picture", "Pleasant picture", "Loudness prompt"
+function eventLabel(ev) {
+    if (TONE_CODES().includes(ev.code)) return `${toneName(ev.name)} tone${ev.category ? ` · ${ev.category} picture` : ""}`;
+    if (Object.values(CATEGORY_CODES()).includes(ev.code)) return `${capital(ev.name)} picture`;
+    return capital(String(ev.name).replace(/_/g, " "));
+}
+
+function eventKind(ev) {
+    if (TONE_CODES().includes(ev.code)) return "tone";
+    if (Object.values(CATEGORY_CODES()).includes(ev.code)) return "picture";
+    return "other";
+}
+
+// Row spacing for stacked channels: about 6 SD of a typical channel, rounded to a readable step
+function channelSpacing(R) {
+    const sds = Object.entries(R.data).filter(([ch]) => !R.bad.includes(ch)).map(([, v]) => {
+        const m = v.reduce((a, b) => a + b, 0) / v.length;
+        return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length);
+    }).sort((a, b) => a - b);
+    const sd = sds.length ? sds[Math.floor(sds.length / 2)] : 10;
+    return [10, 20, 25, 50, 75, 100, 150, 200, 250, 500, 1000].find((st) => st >= sd * 6) || 1000;
+}
+
+let clipCount = 0;
+function recordingChart(R, view, spacing, onZoom) {
+    const chans = Object.keys(R.data);
+    const sf = R.sfreq, n = R.data[chans[0]].length;
+    const rowH = 40, laneH = 96;
+    const m = { top: 24, right: 16, left: 52 };   // top leaves room for the baseline label
+    const eegBottom = m.top + chans.length * rowH;
+    const laneTop = eegBottom + 28, laneBottom = laneTop + laneH;
+    const W = FULL, H = laneBottom + 38;
+    const [a, b] = view;
+    const sx = linearScale([a, b], [m.left, W - m.right]);
+    const codes = R.events.map((e) => e.code);
+    const sy = linearScale([0, Math.max(15, ...codes)], [laneBottom, laneTop + 12]);
+
+    const box = h("div", { class: "chart recording" });
+    const svg = s(null, "svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Whole recording with trigger codes" });
+    box.append(svg);
+    const clipId = `rec-clip-${++clipCount}`;
+    s(s(svg, "clipPath", { id: clipId }), "rect", { x: m.left, y: m.top, width: W - m.left - m.right, height: eegBottom - m.top });
+
+    // Eyes-open baseline, shaded
+    if (R.baseline && R.baseline[1] > a && R.baseline[0] < b) {
+        const x0 = sx(Math.max(a, R.baseline[0])), x1 = sx(Math.min(b, R.baseline[1]));
+        s(svg, "rect", { class: "band", x: x0, y: m.top, width: x1 - x0, height: eegBottom - m.top });
+        if (x1 - x0 > 120) s(svg, "text", { class: "band-label", x: (x0 + x1) / 2, y: m.top - 8, "text-anchor": "middle" }).textContent = `${fmt(R.baseline[1] - R.baseline[0], 0)} s eyes-open baseline`;
+    }
+
+    // x axis
+    const g = s(svg, "g", { class: "axis" });
+    for (const v of niceTicks(a, b, 10)) {
+        s(g, "line", { class: "grid-line", x1: sx(v), x2: sx(v), y1: laneTop, y2: laneBottom });
+        s(g, "text", { x: sx(v), y: laneBottom + 15, "text-anchor": "middle" }).textContent = v;
+    }
+    s(svg, "text", { class: "axis-title", x: (m.left + W - m.right) / 2, y: H - 4, "text-anchor": "middle" }).textContent = "Time from recording start (s)";
+
+    // Tones: a line through the EEG and a trial label underneath (labels thinned when crowded)
+    const visible = R.events.filter((e) => e.t >= a && e.t <= b);
+    let lastLabel = -Infinity;
+    for (const e of visible.filter((ev) => eventKind(ev) === "tone")) {
+        s(svg, "line", { class: "event-line", x1: sx(e.t), x2: sx(e.t), y1: m.top, y2: eegBottom });
+        if (sx(e.t) - lastLabel >= 28) {
+            s(svg, "text", { class: "trial-label", x: sx(e.t), y: eegBottom + 14, "text-anchor": "middle" }).textContent = `T${e.trial}`;
+            lastLabel = sx(e.t);
+        }
+    }
+
+    // Channels: one row each. When there are more samples than pixels, each pixel column draws its min-max range.
+    const k = rowH / spacing;
+    const i0 = Math.max(0, Math.floor((a - R.t0) * sf)), i1 = Math.min(n - 1, Math.ceil((b - R.t0) * sf));
+    const cols = Math.round(W - m.left - m.right);
+    const traces = s(svg, "g", { "clip-path": `url(#${clipId})` });
+    chans.forEach((ch, r) => {
+        const v = R.data[ch], mid = m.top + rowH * (r + 0.5);
+        const y = (val) => (mid - val * k).toFixed(1);
+        let d = "";
+        if (i1 - i0 + 1 <= cols * 2) {
+            for (let i = i0; i <= i1; i++) d += `${i === i0 ? "M" : "L"}${sx(R.t0 + i / sf).toFixed(1)},${y(v[i])}`;
+        } else {
+            const count = i1 - i0 + 1;
+            for (let c = 0; c < cols; c++) {
+                const from = i0 + Math.floor((c * count) / cols), to = Math.max(from, i0 + Math.floor(((c + 1) * count) / cols) - 1);
+                let lo = Infinity, hi = -Infinity;
+                for (let i = from; i <= to; i++) { if (v[i] < lo) lo = v[i]; if (v[i] > hi) hi = v[i]; }
+                d += `${c ? "L" : "M"}${(m.left + c + 0.5).toFixed(1)},${y(hi)}L${(m.left + c + 0.5).toFixed(1)},${y(lo)}`;
+            }
+        }
+        const bad = R.bad.includes(ch);
+        s(traces, "path", { class: "series", d, style: `stroke: var(${bad ? "--c-before" : "--c-trace"}); stroke-width: 1` });
+        s(svg, "text", { class: "ch-label", x: m.left - 8, y: mid + (bad ? 0 : 4), "text-anchor": "end" }).textContent = ch;
+        if (bad) s(svg, "text", { class: "ch-bad", x: m.left - 8, y: mid + 12, "text-anchor": "end" }).textContent = "bad";
+    });
+
+    // Trigger lane: one stem per code, height = code
+    s(svg, "text", { class: "axis-title", transform: `translate(12 ${(laneTop + laneBottom) / 2}) rotate(-90)`, "text-anchor": "middle" }).textContent = "Trigger code";
+    for (const v of [0, 5, 10, 15]) {
+        s(g, "line", { class: "grid-line", x1: m.left, x2: W - m.right, y1: sy(v), y2: sy(v) });
+        s(g, "text", { x: m.left - 6, y: sy(v) + 4, "text-anchor": "end" }).textContent = v;
+    }
+    let lastCode = -Infinity;
+    for (const e of visible) {
+        s(svg, "line", { class: `stem ${eventKind(e)}`, x1: sx(e.t), x2: sx(e.t), y1: sy(0), y2: sy(e.code) });
+        if (sx(e.t) - lastCode >= 12) {
+            s(svg, "text", { class: "stem-label", x: sx(e.t), y: sy(e.code) - 4, "text-anchor": "middle" }).textContent = e.code;
+            lastCode = sx(e.t);
+        }
+    }
+
+    // Hover: time + the nearest trigger. Drag: zoom to the dragged span. Double-click: whole recording.
+    const cross = s(svg, "line", { class: "crosshair", y1: m.top, y2: laneBottom, visibility: "hidden" });
+    const sel = s(svg, "rect", { class: "selection", y: m.top, height: laneBottom - m.top, width: 0, visibility: "hidden" });
+    const hit = s(svg, "rect", { x: m.left, y: m.top, width: W - m.left - m.right, height: laneBottom - m.top, fill: "transparent", class: "zoom-area" });
+    const toX = (event) => { const r = svg.getBoundingClientRect(); return Math.max(m.left, Math.min(W - m.right, ((event.clientX - r.left) / r.width) * W)); };
+    let dragFrom = null;
+    hit.addEventListener("mousedown", (event) => { dragFrom = toX(event); event.preventDefault(); });
+    hit.addEventListener("mousemove", (event) => {
+        const px = toX(event), t = sx.invert(px);
+        cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+        if (dragFrom !== null) {
+            sel.setAttribute("x", Math.min(dragFrom, px)); sel.setAttribute("width", Math.abs(px - dragFrom)); sel.setAttribute("visibility", "visible");
+        }
+        let near = null;
+        for (const e of visible) if (Math.abs(sx(e.t) - px) <= 6 && (!near || Math.abs(e.t - t) < Math.abs(near.t - t))) near = e;
+        showTooltip(event, near ? `Code ${near.code} · ${eventLabel(near)}` : `${fmt(t, 1)} s`,
+            near ? [{ label: "Time", value: `${fmt(near.t, 2)} s` }, ...(near.trial ? [{ label: "Trial", value: near.trial }] : [])] : []);
+    });
+    const endDrag = (event) => {
+        if (dragFrom === null) return;
+        const px = toX(event), from = dragFrom;
+        dragFrom = null;
+        sel.setAttribute("visibility", "hidden");
+        if (Math.abs(px - from) < 6) return;
+        let [t0, t1] = [sx.invert(Math.min(from, px)), sx.invert(Math.max(from, px))];
+        if (t1 - t0 < 1) { const c = (t0 + t1) / 2; t0 = c - 0.5; t1 = c + 0.5; }
+        hideTooltip();
+        onZoom([t0, t1]);
+    };
+    hit.addEventListener("mouseup", endDrag);
+    hit.addEventListener("mouseleave", (event) => { endDrag(event); cross.setAttribute("visibility", "hidden"); hideTooltip(); });
+    hit.addEventListener("dblclick", () => { hideTooltip(); onZoom(null); });
+    return box;
+}
+
+function recordingCard(P) {
+    const R = P.recording;
+    const title = `EEG · ${P.subject} · all channels · whole recording`;
+    if (!R) return card(title, "No whole-recording data for this recording. Click Refresh in the study station.");
+    const n = R.data[Object.keys(R.data)[0]].length;
+    const whole = [R.t0, R.t0 + (n - 1) / R.sfreq];
+    const spacing = channelSpacing(R);
+    const body = h("div", {});
+    const reset = h("button", { type: "button", class: "chip-button", hidden: "" }, "Show whole recording");
+    const range = h("span", { class: "rec-range" });
+    const draw = (view) => {
+        const v = view || whole;
+        reset.hidden = !view;
+        range.textContent = view ? `${fmt(v[0], 1)}–${fmt(v[1], 1)} s` : "";
+        body.replaceChildren(recordingChart(R, v, spacing, draw));
+    };
+    reset.addEventListener("click", () => draw(null));
+    draw(null);
+    return card(title,
+        `Filtered ${DATA.settings.L_FREQ}–${DATA.settings.H_FREQ} Hz, before ICA; rows are ${spacing} µV apart. Drag across the chart to zoom; double-click to zoom out.`,
+        h("div", { class: "rec-toolbar" },
+            legend([{ name: "Tone", color: "--c-mean" }, { name: "Picture", color: "--ink" }, { name: "Other trigger", color: "--c-before" }]),
+            h("div", { class: "rec-zoom" }, range, reset)),
+        body);
+}
+
+// ---- Picture category (the independent variable): the same views, side by side per category ----
+const meanOf = (arr) => { const v = arr.filter((x) => x !== null && x !== undefined && !Number.isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+function paddedExtent(arrays) {
+    const [lo, hi] = extent(arrays);
+    const pad = (hi - lo) * 0.08 || 1;
+    return [lo - pad, hi + pad];
+}
+
+// One channel picker for a whole section; draw(channel) returns the section's content
+function channelSection(title, desc, channels, draw) {
+    const body = h("div", { class: "section-stack" });
+    let current = preferredChannel(channels);
+    const redraw = () => { hideTooltip(); body.replaceChildren(...draw(current)); };
+    const el = section(title, desc, channelPicker(channels, current, (ch) => { current = ch; redraw(); }), body);
+    redraw();
+    return el;
+}
+
+function categoryParticipant(P, erpChans) {
+    const B = P.by_category;
+    if (!B || !Object.keys(B.erp).length) return section("Picture category", "No category data for this recording. Click Refresh in the study station.");
+    const cats = Object.keys(B.counts).filter((c) => B.erp[c]);
+    return channelSection("Picture category",
+        "Tones grouped by the picture shown before them, all tone levels pooled. Grey lines are the other two categories.",
+        erpChans, (ch) => {
+        const domain = paddedExtent(cats.map((c) => B.erp[c].data[ch]));
+        return [h("div", { class: "grid-3" }, cats.map((c) => card(`ERP · ${ch} · ${c}`, `${plural(B.erp[c].nave, "epoch", "epochs")}`,
+            lineChart({
+                width: THIRD, height: 220, x: P.erp.t, onset: true, bands: ERP_BANDS, yDomain: domain, legend: false,
+                xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+                series: [...cats.filter((o) => o !== c).map((o) => ({ name: capital(o), values: B.erp[o].data[ch], color: "--c-person", width: 1 })),
+                         { name: capital(c), values: B.erp[c].data[ch], color: "--c-mean", width: 2 }],
+            }))))];
+    });
+}
+
+function categoryOverview(O, chans) {
+    const cats = O.categories || [];
+    if (!cats.length) return section("Picture category", "No category data yet. Click Refresh in the study station.");
+    return channelSection("Picture category",
+        "Tones grouped by the picture shown before them, all tone levels pooled. Grey lines are individual participants.",
+        chans, (ch) => {
+        const byP = (c) => Object.entries(O.category_by_participant[c] || {}).filter(([, d]) => d[ch]);
+        const domain = paddedExtent(cats.flatMap((c) => [O.grand[c].data[ch], ...byP(c).map(([, d]) => d[ch])]));
+        return [h("div", { class: "grid-3" }, cats.map((c) => card(`Grand-average ERP · ${ch} · ${c}`, `n = ${O.grand[c].n_per_channel[ch]}`,
+            lineChart({
+                width: THIRD, height: 220, x: O.t, onset: true, bands: ERP_BANDS, yDomain: domain, legend: false,
+                xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+                series: [...byP(c).map(([p, d]) => ({ name: p, values: d[ch], color: "--c-person", width: 1 })),
+                         { name: "Grand average", values: O.grand[c].data[ch], color: "--c-mean", width: 2 }],
+            }))))];
+    });
 }
 
 //Overview tab
@@ -635,6 +925,8 @@ function renderOverview(){
                 legend: false,
             }))))),
 
+        categoryOverview(O, chans),
+
         amplitudeOverview(O.amplitude),
 
         section("Scalp distribution", "Mean amplitude per sensor in each window, grand average of all tone levels.",
@@ -685,11 +977,13 @@ function renderParticipant(P) {
         stat(P.blinks.per_minute ?? "–", "Blinks per minute"),
         stat(`${Math.round(info.duration_s / 60)} min`, "Recording length")),
 
-    section("EEG before and after cleaning",
-        "After = filtered, ICA applied, bad channels dropped. Solid vertical lines: tones; dotted: other events.",
-        card(`EEG · ${P.subject} · all channels · 10 s`, null, legend([{ name: "Before", color: "--c-before" }, { name: "After", color: "--c-after" }]), snippetRows)),
+    section("Recording", null, recordingCard(P)),
 
-    section("Cleaning checks", null, h("div", { class: "grid-2" },
+    section("Cleaning checks", null,
+        card(`EEG · ${P.subject} · all channels · 10 s · before/after cleaning`,
+            "After = filtered, ICA applied, bad channels dropped. Solid vertical lines: tones; dotted: other events.",
+            legend([{ name: "Before", color: "--c-before" }, { name: "After", color: "--c-after" }]), snippetRows),
+        h("div", { class: "grid-2" },
         card("Power spectrum · mean of channels · before/after cleaning", null,
         lineChart({
             width: HALF, x: P.spectrum.f, xLog: true, height: 250, xLabel: "Frequency (Hz, log scale)", yLabel: "Power (dB)", xUnit: "Hz", yUnit: "dB", xDigits: 1,
@@ -729,6 +1023,8 @@ function renderParticipant(P) {
         })),
         h("div", { class: "grid-2" }, ["N1", "P2"].map((comp) => card(null, null,
         headMap(P.positions, windowMeans(P.erp.conditions.all_tones.data, P.erp.t, DATA.windows[comp]), `${comp} window, all tone levels`))))),
+
+    categoryParticipant(P, erpChans),
 
     amplitudeParticipant(P),
 

@@ -96,7 +96,7 @@ def average_across(evokeds, comment, chans = None):
 def compute():
     """
     Description: 
-        Build every level (each tone, each tone group, all tones pooled) per participant and averaged. 
+        Build every level (each tone, each tone group, all tones pooled, each picture category) per participant and averaged. 
 
     Input: 
         none (reads OUT_DIR/*-ave.fif and TONE_GROUPS from config.py)
@@ -106,7 +106,7 @@ def compute():
         grand:      dict {level: mne.Evoked}. The grand averages
         counts:     dict{level: {channel: participants contributing}}
         all_peaks:  DataFrame. Every participant's N1/ P2 at every level (columns as peak_table, 
-                    plus 'participant' and 'level' = 'tone', 'group' or 'all)
+                    plus 'participant' and 'level' = 'tone', 'group', 'all' or 'category')
     """
 
     parts = load_participants()
@@ -130,6 +130,11 @@ def compute():
         if ev is not None: 
             levels.setdefault("all_tones", {})[p] = ev
 
+        #Picture categories (all tone levels pooled), saved by pipeline.export in the same -ave.fif
+        for cat in getattr(cfg, "CATEGORY_CODES", {}):
+            if cat in evs and evs[cat].nave >= MIN_EPOCHS:
+                levels.setdefault(cat, {})[p] = evs[cat]
+
     #One channel list for every level: participants can lack different channels (dropped as bad), and a level
     #can leave a participant out (too few epochs). Without this, a level could lack a channel that the others
     #have, and the dashboard (which reads every channel at every level) would break. A channel with no
@@ -143,7 +148,8 @@ def compute():
 
     for name, by_p in levels.items():
         grand[name], counts[name] = average_across(list(by_p.values()), name, all_chans)
-        kind = "tone" if name in cfg.EVENT_ID else "all" if name == "all_tones" else "group"
+        kind = ("tone" if name in cfg.EVENT_ID else "all" if name == "all_tones"
+                else "category" if name in getattr(cfg, "CATEGORY_CODES", {}) else "group")
 
         for p, ev in by_p.items():
             t = peak_table({name: ev})

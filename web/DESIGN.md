@@ -244,6 +244,8 @@ Screen frame: vertical auto layout → `Top bar` (fill width) → `Body` (horizo
 
 ### Patterns
 - **Participant picker (dashboard tab row):** `Overview` · `Participants [count] ⌄`. When a participant is selected, that tab is Active and reads `Participant · P007 ⌄` with its status dot; it opens the Participant menu. Do not use per-participant tabs or a horizontal scrolling strip.
+- **Whole recording (participant page, section `Recording`):** one card, all channels stacked (`--c-trace`, bad channels grey + `bad`), tones as faint lines with `T1…` labels, eyes-open baseline shaded like the N1/P2 windows, and a trigger-code lane underneath (stem height = code; tone = `accent/blue`, picture = `fg/primary`, other = `chart/c-before`). Drag to zoom, double-click or `Show whole recording` chip to reset. Hover names the trigger.
+- **Comparing picture categories (sections `Picture category` for ERPs and `N1–P2 amplitude` for N1–P2):** one channel picker for the whole section, then three cards side by side (pleasant · neutral · unpleasant) that share one y axis, then a table. N1–P2 pickers list the main measure `C3/C4` first and select it by default. No new colours: the category in view is `accent/blue`, the others or participants are `chart/c-person`.
 - **Card:** `bg/surface`, radius 12, Elevation/1, `border/card`, padding 20 (dashboard) or 28 (large panels). Title Heading/Card.
 - **Table:** inside a card. Header Plex Mono xs `fg/tertiary` with 1px `border/default` underline. Cells md; numeric columns right-aligned; filename links underlined `fg/primary`.
 - **Loading:** keep card and title; replace the chart with a `bg/subtle` block, radius 8, same height as the chart (280), text `Loading P007…`; set controls that can't act yet to 40% opacity.

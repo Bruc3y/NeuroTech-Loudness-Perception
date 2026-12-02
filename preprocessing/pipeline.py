@@ -246,6 +246,29 @@ def handle_bads_and_reference(raw):
     raw.set_eeg_reference(cfg.REFERENCE)
     return raw
 
+def tone_categories(events):
+    """
+    Description: 
+        Find the picture category of every tone: the image code (CATEGORY_CODES) sent before it in the 
+        same trial. A tone with no image code since the previous tone gets None.
+
+    Input: 
+        events: numpy array from get_events (all codes)
+
+    Output: 
+        list of str or None, one per tone event (EVENT_ID codes), in recording order.
+    """
+    by_code = {v: k for k, v in getattr(cfg, "CATEGORY_CODES", {}).items()}
+    tone_codes = set(cfg.EVENT_ID.values())
+    out, current = [], None
+    for _, _, code in events:
+        if code in by_code:
+            current = by_code[code]
+        elif code in tone_codes:
+            out.append(current)
+            current = None
+    return out
+
 def make_epochs(raw, events):
     """
     Description: 
@@ -261,16 +284,47 @@ def make_epochs(raw, events):
         channels only, labelled by condition (e.g. epochs["85dB"]). Epochs whose 
         peak-to-peak amplitude exceeds REJECT_UV on any channel are dropped;
         epochs.drop_log records why. 
+        epochs.metadata has one row per epoch: condition, category (picture category, from
+        tone_categories) and tone_number (1 = first tone played, counting dropped ones).
 
-    Other settings used from config: EVENT_ID, TMIN, TMAX, BASELINE, REJECT_UV
+    Other settings used from config: EVENT_ID, CATEGORY_CODES, TMIN, TMAX, BASELINE, REJECT_UV
 
     """
     event_id = {k: v for k, v in cfg.EVENT_ID.items() if v in events[:, 2]}
-    epochs = mne.Epochs(raw, events, event_id = event_id, tmin=cfg.TMIN, tmax=cfg.TMAX, 
+    tones = events[np.isin(events[:, 2], list(event_id.values()))]
+    names = {v: k for k, v in event_id.items()}
+    metadata = pd.DataFrame({"condition": [names[c] for c in tones[:, 2]],
+                             "category": tone_categories(events),
+                             "tone_number": np.arange(1, len(tones) + 1)})
+    epochs = mne.Epochs(raw, tones, event_id = event_id, tmin=cfg.TMIN, tmax=cfg.TMAX, metadata = metadata,
                         baseline=cfg.BASELINE, picks = "eeg", reject=dict(eeg=cfg.REJECT_UV * 1e-6), preload=True)
     for cond in event_id: 
         print(f"Condition '{cond}': {len(epochs[cond])} epochs")
+    for cat in getattr(cfg, "CATEGORY_CODES", {}):
+        print(f"Category '{cat}': {int((epochs.metadata.category == cat).sum())} epochs")
+    if metadata.category.isna().any():
+        print(f"Warning: {int(metadata.category.isna().sum())} tone(s) have no image code before them")
     return epochs
+
+def category_erps(epochs):
+    """
+    Description: 
+        Average epochs into one ERP per picture category, all tone levels pooled. 
+
+    Input: 
+        epochs: mne.Epochs. Output of make_epochs (with metadata). 
+
+    Output: 
+        dict {category: mne.Evoked}, comment = category name. Categories with no kept epochs are left out.
+    """
+    out = {}
+    for cat in getattr(cfg, "CATEGORY_CODES", {}):
+        sel = np.flatnonzero(epochs.metadata.category.to_numpy() == cat)
+        if len(sel):
+            ev = epochs[sel].average()
+            ev.comment = cat
+            out[cat] = ev
+    return out
 
 def measure_erps(epochs):
     """
@@ -343,7 +397,56 @@ def uv(x):
 
     return np.round(np.asarray(x) * 1e6, 2).tolist()
 
-def export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs, evokeds, peaks, ica):
+def recording_view(raw_pre_ica, events):
+    """
+    Description: 
+        The whole recording, every channel, plus every trigger, for the participant page. 
+
+    Input: 
+        raw_pre_ica: mne.io.Raw. Filtered copy taken just before run_ica (all sensors, bad ones marked). 
+        events:      numpy array from get_events (all codes). 
+
+    Output: 
+        dict with: 
+            sfreq:    the drawing rate (RECORDING_VIEW_SFREQ; the data is resampled with anti-alias filtering)
+            t0:       time of the first sample (s)
+            data:     {channel: [whole µV ...]}, each channel's mean removed
+            bad:      channels marked bad
+            events:   [{t, code, name, trial}] for every trigger. trial = 1, 2, ... counted by image codes 
+                      (0 before the first image); tone events also carry category
+            baseline: [start, end] of the eyes-open baseline (s), or None if code 15 is missing
+    """
+    sf = raw_pre_ica.info["sfreq"]
+    view = raw_pre_ica.copy().pick("eeg")
+    view.resample(min(cfg.RECORDING_VIEW_SFREQ, sf), npad="auto")
+    names = {v: k for k, v in cfg.ALL_EVENT_CODES.items()}
+    cat_codes = set(getattr(cfg, "CATEGORY_CODES", {}).values())
+    tone_codes = set(cfg.EVENT_ID.values())
+    cats = iter(tone_categories(events))
+
+    out_events, trial, baseline = [], 0, None
+    for s, _, c in events:
+        c = int(c)
+        t = round((s - raw_pre_ica.first_samp) / sf, 3)
+        trial += c in cat_codes
+        ev = {"t": t, "code": c, "name": names.get(c, str(c)), "trial": trial}
+        if c in tone_codes:
+            ev["category"] = next(cats)
+        if c == cfg.ALL_EVENT_CODES.get("baseline_start") and baseline is None:
+            baseline = [t, round(t + cfg.REST_BASELINE_S, 3)]
+        out_events.append(ev)
+
+    data = view.get_data() * 1e6
+    return {
+        "sfreq": view.info["sfreq"],
+        "t0": round(float(view.times[0]), 3),
+        "data": {ch: np.round(data[i] - data[i].mean()).astype(int).tolist() for i, ch in enumerate(view.ch_names)},
+        "bad": list(raw_pre_ica.info["bads"]),
+        "events": out_events,
+        "baseline": baseline,
+    }
+
+def export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs, evokeds, peaks, ica, cat_evokeds):
     """
     Description: 
         Save everything the dashboard needs to show for one recording, as a JSON file. 
@@ -358,11 +461,13 @@ def export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs,
         evokeds:        dict from measure_erps
         peaks:          DataFrame from measure_erps
         ica:            mne.preprocessing.ICA from run_ica
+        cat_evokeds:    dict from category_erps
     
     Output: 
         Path of the written file, OUT_DIR/dashboard_data/<subject>.json, containing: 
         info, settings, a 10 s signal snippet before/ after cleaning, spectra before/ after,
-        the average blink before/ after ICA, epochs kept/ dropped, ERps and the peak table. 
+        the average blink before/ after ICA, epochs kept/ dropped, ERps and the peak table, 
+        the whole recording (see recording_view) and the ERP of each picture category. 
         Units: uV for signals, ms for times, dB for spectra. 
     """
 
@@ -421,6 +526,13 @@ def export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs,
     erps = {cond: {"nave": int(ev.nave), "data": {c: uv(ev.data[i]) for i, c in enumerate(ev.ch_names)}}
             for cond, ev in erp_set.items()}
 
+    #ERPs per picture category (all tone levels pooled), and epochs kept/ total per category
+    cats = tone_categories(events)
+    kept_cats = epochs.metadata.category.tolist()
+    by_category = {"counts": {c: {"total": cats.count(c), "kept": kept_cats.count(c)} for c in getattr(cfg, "CATEGORY_CODES", {})},
+                   "erp": {c: {"nave": int(ev.nave), "data": {ch: uv(ev.data[i]) for i, ch in enumerate(ev.ch_names)}}
+                           for c, ev in cat_evokeds.items()}}
+
     #2D sensor positions for the head maps (x/y from the montage, head radius -1)
     pos3d = raw_before.get_montage().get_positions()["ch_pos"]
     radius = max(np.hypot(*pos3d[c][:2]) for c in all_eeg if c in pos3d) or 1
@@ -443,6 +555,8 @@ def export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs,
         "erp": {"t": np.round(epochs.times * 1000, 1).tolist(), "conditions": erps},
         "positions": positions,
         "peaks": peaks.replace({np.nan: None}).to_dict(orient="records"),
+        "recording": recording_view(raw_pre_ica, events),
+        "by_category": by_category,
     }
 
     out = cfg.OUT_DIR / "dashboard_data"
@@ -451,7 +565,7 @@ def export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs,
     path.write_text(json.dumps(data))
     return path
 
-def export(subject, epochs, evokeds, peaks):
+def export(subject, epochs, evokeds, peaks, cat_evokeds = None):
     """
     Description: 
         Save the cleaned data and measures for the analysis team. 
@@ -461,6 +575,7 @@ def export(subject, epochs, evokeds, peaks):
         epochs:     mne.Epochs from make_epochs
         evokeds:    dict from measure_erps
         peaks:      DataFrame from measure_erps
+        cat_evokeds: dict from category_erps (saved in -ave.fif too, after the tone levels)
 
     Output: 
         None. Writes to OUT_DIR: 
@@ -473,7 +588,7 @@ def export(subject, epochs, evokeds, peaks):
 
     out = cfg.OUT_DIR
     epochs.save(out / f"{subject}_clean-epo.fif", overwrite=True)
-    mne.write_evokeds(out / f"{subject}-ave.fif", list(evokeds.values()), overwrite = True)
+    mne.write_evokeds(out / f"{subject}-ave.fif", list(evokeds.values()) + list((cat_evokeds or {}).values()), overwrite = True)
 
     for cond, ev in evokeds.items():
         ev.to_data_frame().to_csv(out / f"{subject}_{cond}_erp.csv", index = False)
@@ -505,13 +620,14 @@ def process(path):
     raw = handle_bads_and_reference(raw)
     epochs = make_epochs(raw, events)
     evokeds, peaks = measure_erps(epochs)
+    cat_evokeds = category_erps(epochs)
     
     print(peaks)
 
-    export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs, evokeds, peaks, ica)
-    export(subject, epochs, evokeds, peaks)
-    trials, levels, slopes = amplitude.compute(epochs, events, peaks)    # N1–P2 amplitude measures
-    amplitude.save(subject, trials, levels, slopes)
+    export_dashboard_data(subject, raw_before, raw_pre_ica, raw, events, epochs, evokeds, peaks, ica, cat_evokeds)
+    export(subject, epochs, evokeds, peaks, cat_evokeds)
+    trials, levels, slopes, by_cat = amplitude.compute(epochs, events, peaks)    # N1–P2 amplitude measures
+    amplitude.save(subject, trials, levels, slopes, by_cat)
 
     row = {"file": subject, "status": "OK", "bad_channels": " ".join(bads) or "-",
            "ica_removed": len(ica.exclude)}
