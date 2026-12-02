@@ -655,12 +655,18 @@ function channelSpacing(R) {
     return [10, 20, 25, 50, 75, 100, 150, 200, 250, 500, 1000].find((st) => st >= sd * 6) || 1000;
 }
 
+// Fixed colour per channel (follows the channel, not its row), tokens --ch-1…7 in eeg_dashboard.css.
+// Unknown channels fall back to --c-trace; bad channels are always grey.
+const CHANNEL_COLOURS = { F4: "--ch-1", C4: "--ch-2", P4: "--ch-3", P3: "--ch-4", C3: "--ch-5", F3: "--ch-6", Pz: "--ch-7" };
+const channelColour = (ch) => CHANNEL_COLOURS[ch] || "--c-trace";
+
 let clipCount = 0;
-function recordingChart(R, view, spacing, onZoom) {
+// rowH: pixels between channel rows (taller = bigger traces, same µV spacing)
+function recordingChart(R, view, spacing, onZoom, rowH = 40) {
     const chans = Object.keys(R.data);
     const sf = R.sfreq, n = R.data[chans[0]].length;
-    const rowH = 40, laneH = 96;
-    const m = { top: 24, right: 16, left: 52 };   // top leaves room for the baseline label
+    const laneH = 96;
+    const m = { top: 24, right: 16, left: 60 };   // top leaves room for the baseline label; left for label + swatch
     const eegBottom = m.top + chans.length * rowH;
     const laneTop = eegBottom + 28, laneBottom = laneTop + laneH;
     const W = FULL, H = laneBottom + 38;
@@ -722,9 +728,11 @@ function recordingChart(R, view, spacing, onZoom) {
             }
         }
         const bad = R.bad.includes(ch);
-        s(traces, "path", { class: "series", d, style: `stroke: var(${bad ? "--c-before" : "--c-trace"}); stroke-width: 1` });
-        s(svg, "text", { class: "ch-label", x: m.left - 8, y: mid + (bad ? 0 : 4), "text-anchor": "end" }).textContent = ch;
-        if (bad) s(svg, "text", { class: "ch-bad", x: m.left - 8, y: mid + 12, "text-anchor": "end" }).textContent = "bad";
+        const colour = bad ? "--c-before" : channelColour(ch);
+        s(traces, "path", { class: "series", d, style: `stroke: var(${colour}); stroke-width: 1` });
+        s(svg, "rect", { x: m.left - 10, y: mid - 6, width: 4, height: 12, rx: 2, style: `fill: var(${colour})` });
+        s(svg, "text", { class: "ch-label", x: m.left - 14, y: mid + (bad ? 0 : 4), "text-anchor": "end" }).textContent = ch;
+        if (bad) s(svg, "text", { class: "ch-bad", x: m.left - 14, y: mid + 12, "text-anchor": "end" }).textContent = "bad";
     });
 
     // Trigger lane: one stem per code, height = code
@@ -777,21 +785,17 @@ function recordingChart(R, view, spacing, onZoom) {
     return box;
 }
 
-function recordingCard(P) {
-    const R = P.recording;
-    const title = `EEG · ${P.subject} · all channels · whole recording`;
-    if (!R) return card(title, "No whole-recording data for this recording. Click Refresh in the study station.");
-    const n = R.data[Object.keys(R.data)[0]].length;
-    const whole = [R.t0, R.t0 + (n - 1) / R.sfreq];
-    const spacing = channelSpacing(R);
+// One zoomable card over a span of the recording: home = [from, to] s shown at rest; drag zooms in,
+// double-click or the reset chip goes back to home.
+function recordingSpanCard(R, title, home, spacing, rowH, resetLabel) {
     const body = h("div", {});
-    const reset = h("button", { type: "button", class: "chip-button", hidden: "" }, "Show whole recording");
+    const reset = h("button", { type: "button", class: "chip-button", hidden: "" }, resetLabel);
     const range = h("span", { class: "rec-range" });
     const draw = (view) => {
-        const v = view || whole;
+        const v = view || home;
         reset.hidden = !view;
         range.textContent = view ? `${fmt(v[0], 1)}–${fmt(v[1], 1)} s` : "";
-        body.replaceChildren(recordingChart(R, v, spacing, draw));
+        body.replaceChildren(recordingChart(R, v, spacing, draw, rowH));
     };
     reset.addEventListener("click", () => draw(null));
     draw(null);
@@ -801,6 +805,44 @@ function recordingCard(P) {
             legend([{ name: "Tone", color: "--c-mean" }, { name: "Picture", color: "--ink" }, { name: "Other trigger", color: "--c-before" }]),
             h("div", { class: "rec-zoom" }, range, reset)),
         body);
+}
+
+// Trials come in blocks with a break between them (station_common.BREAK_EVERY_TRIALS = 25).
+const BLOCK_TRIALS = 25;
+const BLOCK_PAD_S = 2;   // seconds shown before a block's first trigger and after its last
+
+// [{first, last, span: [from, to]}] for each block of trials in the recording, in time order
+function trialBlocks(R, whole) {
+    const blocks = new Map();
+    for (const e of R.events) {
+        if (!e.trial) continue;
+        const i = Math.floor((e.trial - 1) / BLOCK_TRIALS);
+        const b = blocks.get(i) || { first: Infinity, last: -Infinity, t0: Infinity, t1: -Infinity };
+        b.first = Math.min(b.first, e.trial); b.last = Math.max(b.last, e.trial);
+        b.t0 = Math.min(b.t0, e.t); b.t1 = Math.max(b.t1, e.t);
+        blocks.set(i, b);
+    }
+    return [...blocks.values()].sort((x, y) => x.t0 - y.t0).map((b) => ({
+        first: b.first, last: b.last,
+        span: [Math.max(whole[0], b.t0 - BLOCK_PAD_S), Math.min(whole[1], b.t1 + BLOCK_PAD_S)],
+    }));
+}
+
+// The whole recording, then one bigger view per block of trials (T1–25, T26–50, T51–75)
+function recordingCards(P) {
+    const R = P.recording;
+    const title = `EEG · ${P.subject} · all channels · whole recording`;
+    if (!R) return [card(title, "No whole-recording data for this recording. Click Refresh in the study station.")];
+    const n = R.data[Object.keys(R.data)[0]].length;
+    const whole = [R.t0, R.t0 + (n - 1) / R.sfreq];
+    const spacing = channelSpacing(R);
+    const blocks = trialBlocks(R, whole);
+    return [
+        recordingSpanCard(R, title, whole, spacing, 40, "Show whole recording"),
+        ...blocks.map((b, i) => recordingSpanCard(R,
+            `EEG · ${P.subject} · all channels · block ${i + 1} of ${blocks.length} · trials ${b.first}–${b.last}`,
+            b.span, spacing, 64, `Show block ${i + 1}`)),
+    ];
 }
 
 // ---- Picture category (the independent variable): the same views, side by side per category ----
@@ -977,7 +1019,7 @@ function renderParticipant(P) {
         stat(P.blinks.per_minute ?? "–", "Blinks per minute"),
         stat(`${Math.round(info.duration_s / 60)} min`, "Recording length")),
 
-    section("Recording", null, recordingCard(P)),
+    section("Recording", null, ...recordingCards(P)),
 
     section("Cleaning checks", null,
         card(`EEG · ${P.subject} · all channels · 10 s · before/after cleaning`,

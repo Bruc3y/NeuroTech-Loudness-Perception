@@ -118,6 +118,7 @@ Status dots (8px): `status/ok` or `status/error-ink`.
 | `chart/c-person` | #D4D4D4 | Individual participant lines (1px) |
 | `chart/c-before` | #A3A3A3 | Data before a cleaning step |
 | `chart/c-dropped` | #DC3C3D | Dropped epochs |
+| `chart/ch-1…7` | #257DE0 · #F47230 · #00B894 · #F2A600 · #EE7FAC · #008A17 · #6A4CE2 | One colour per channel in the whole-recording view, fixed per channel: F4 · C4 · P4 · P3 · C3 · F3 · Pz. Validated on white (adjacent rows CVD ΔE ≥ 11.8); four are under 3:1 contrast, so every row keeps its channel name and a swatch. |
 
 Not approved, do not use: `chart/tone-1…6`, `chart/c-quieter`, `chart/c-louder`, `chart/div-*`. If per-tone-level colours are needed, propose a new ramp derived from `accent/blue` (light = quiet → dark = loud) and ask the user first.
 
@@ -244,7 +245,7 @@ Screen frame: vertical auto layout → `Top bar` (fill width) → `Body` (horizo
 
 ### Patterns
 - **Participant picker (dashboard tab row):** `Overview` · `Participants [count] ⌄`. When a participant is selected, that tab is Active and reads `Participant · P007 ⌄` with its status dot; it opens the Participant menu. Do not use per-participant tabs or a horizontal scrolling strip.
-- **Whole recording (participant page, section `Recording`):** one card, all channels stacked (`--c-trace`, bad channels grey + `bad`), tones as faint lines with `T1…` labels, eyes-open baseline shaded like the N1/P2 windows, and a trigger-code lane underneath (stem height = code; tone = `accent/blue`, picture = `fg/primary`, other = `chart/c-before`). Drag to zoom, double-click or `Show whole recording` chip to reset. Hover names the trigger.
+- **Whole recording (participant page, section `Recording`):** an overview card of the whole recording, then one card per block of 25 trials (`… · block 1 of 3 · trials 1–25`), each spanning its block ±2 s with taller rows (64 px vs 40 px, same µV spacing). All channels stacked, each in its own `chart/ch-*` colour with a swatch by its name (bad channels grey + `bad`), tones as faint lines with `T1…` labels, eyes-open baseline shaded like the N1/P2 windows, and a trigger-code lane underneath (stem height = code; tone = `accent/blue`, picture = `fg/primary`, other = `chart/c-before`). Drag to zoom, double-click or `Show whole recording` chip to reset. Hover names the trigger.
 - **Comparing picture categories (sections `Picture category` for ERPs and `N1–P2 amplitude` for N1–P2):** one channel picker for the whole section, then three cards side by side (pleasant · neutral · unpleasant) that share one y axis, then a table. N1–P2 pickers list the main measure `C3/C4` first and select it by default. No new colours: the category in view is `accent/blue`, the others or participants are `chart/c-person`.
 - **Card:** `bg/surface`, radius 12, Elevation/1, `border/card`, padding 20 (dashboard) or 28 (large panels). Title Heading/Card.
 - **Table:** inside a card. Header Plex Mono xs `fg/tertiary` with 1px `border/default` underline. Cells md; numeric columns right-aligned; filename links underlined `fg/primary`.
