@@ -18,7 +18,19 @@
   --c-mean:var(--accent-blue);      /* the grand average / mean */
   --c-kept:var(--accent-blue);
   --c-dropped:#dc3c3d;
-  --c-trace:var(--ink-soft);        /* EEG traces in the whole-recording view */
+  --c-trace:var(--ink-soft);        /* EEG traces in the whole-recording view (channels without a --ch-* colour) */
+
+  /* One colour per DSI-7 channel in the whole-recording view, in row order (F4 C4 P4 P3 C3 F3 Pz).
+     Categorical slots 1-7 of the dataviz reference palette; checked with validate_palette.js on white:
+     adjacent rows CVD ΔE >= 11.8, normal-vision ΔE >= 20.5. Four sit below 3:1 contrast, so every row
+     keeps its channel name beside it. */
+  --ch-1:#257de0;
+  --ch-2:#f47230;
+  --ch-3:#00b894;
+  --ch-4:#f2a600;
+  --ch-5:#ee7fac;
+  --ch-6:#008a17;
+  --ch-7:#6a4ce2;
 
   /* Per-tone-level ramps: not yet approved in DESIGN.md (open item 5). Unchanged until a
      ramp derived from --accent-blue is agreed. */

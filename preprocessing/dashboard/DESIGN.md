@@ -118,6 +118,7 @@ Status dots (8px): `status/ok` or `status/error-ink`.
 | `chart/c-person` | #D4D4D4 | Individual participant lines (1px) |
 | `chart/c-before` | #A3A3A3 | Data before a cleaning step |
 | `chart/c-dropped` | #DC3C3D | Dropped epochs |
+| `chart/ch-1…7` | #257DE0 · #F47230 · #00B894 · #F2A600 · #EE7FAC · #008A17 · #6A4CE2 | One colour per channel in the whole-recording view, fixed per channel: F4 · C4 · P4 · P3 · C3 · F3 · Pz. Validated on white (adjacent rows CVD ΔE ≥ 11.8); four are under 3:1 contrast, so every row keeps its channel name and a swatch. |
 
 Not approved, do not use: `chart/tone-1…6`, `chart/c-quieter`, `chart/c-louder`, `chart/div-*`. If per-tone-level colours are needed, propose a new ramp derived from `accent/blue` (light = quiet → dark = loud) and ask the user first.
 
