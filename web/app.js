@@ -4,12 +4,30 @@ const steps = ['Check-In', 'Station Check', 'Screening', 'Sound Discrimination',
 // task phase 'main', which occupies the same step.
 const phaseOrder = ['setup', 'screening', 'discrimination', 'ranking', 'review', 'psychopy', 'complete'];
 const stepPhase = phase => phase === 'main' ? 'psychopy' : phase;
-// Discrimination staircase (dB difference between the two tones). Keep in step with server.py.
+// Discrimination: three-strike staircase on the dB difference between the two tones.
+// Keep in step with server.py (protocol.discrimination_staircase).
 const DISC_START_DB = 6;
-const DISC_MIN_DB = 0.5;
-const DISC_MAX_DB = 10;
-const DISC_STEP_DOWN_DB = 0.5;
-const DISC_STEP_UP_DB = 1.5;
+const DISC_STEP_DB = 0.5;   // -0.5 dB on a step down, +0.5 dB after every error
+const DISC_FINE_DB = 0.25;  // a step down from 0.5 dB goes to 0.25 dB, the floor; an error there returns to 0.5 dB
+// 1-down until the first error (each correct answer steps down, to reach the hard range quickly),
+// then 2-down/1-up (two correct in a row to step down; converges on ~70.7% correct).
+const DISC_DOWN_AFTER_START = 1;
+const DISC_DOWN_AFTER = 2;
+const DISC_STRIKES = 3;     // the test ends at the third incorrect answer; there is no trial limit
+// Replays the whole answer history, so a resumed session keeps its correct-in-a-row count.
+function discDelta(trials) {
+  let delta = DISC_START_DB, run = 0, erred = false;
+  for (const item of trials) {
+    if (!item.correct) { delta = delta < DISC_STEP_DB ? DISC_STEP_DB : delta + DISC_STEP_DB; run = 0; erred = true; }
+    else if (++run === (erred ? DISC_DOWN_AFTER : DISC_DOWN_AFTER_START)) { delta = delta > DISC_STEP_DB ? delta - DISC_STEP_DB : DISC_FINE_DB; run = 0; }
+  }
+  return delta;
+}
+const discStrikes = trials => trials.filter(item => !item.correct).length;
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b), middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
 // The letter-to-level mapping is shuffled per session (state.ranking.assignment). All five
 // play the 70 dB WAV; the supplied 90 dB WAV is exactly that file at +20 dB, so the 70 and
 // 90 levels match main-task playback at gain 0.1.
@@ -243,7 +261,7 @@ function shell(title, description, content, eyebrow = '') {
 const PROTOCOL = [
   ['Station Check', 'Audio level and equipment confirmation', '1 kHz tone'],
   ['Screening', 'Hearing case history questionnaire', '9 items'],
-  ['Sound Discrimination', 'Adaptive two-interval loudness comparison', '12 trials'],
+  ['Sound Discrimination', 'Adaptive two-interval loudness comparison', 'Ends at 3 errors'],
   ['Loudness Ranking', 'Order five levels, quietest to loudest', '70–90 dB'],
   ['Researcher Review', 'Screening results and PsychoPy launch', 'Review'],
   ['PsychoPy Task', 'Image and tone trials with Trigger Hub markers', '72 trials'],
@@ -280,9 +298,10 @@ function renderPage() {
       return `<fieldset><legend>${label}</legend>${choices(key,['Yes','No'])}</fieldset>${follow}`;
     }).join('')}<button class="button primary" type="submit">Continue to sound comparisons <span>→</span></button></form></section>`);
   if (s.phase === 'discrimination') {
-    const fraction = count / 12 * 100;
+    // The length depends on the answers, so there is no total or progress bar, and the
+    // strike count is not shown: it would tell the participant which answers were wrong.
     shell('Sound Discrimination', 'Two tones play in sequence. Choose the louder one after both have finished.', `
-      <section class="panel task-panel"><div class="panel-top"><span>Comparison <b class="mono">${pad(Math.min(count+1,12))} / 12</b></span></div><div class="progress-track" role="progressbar" aria-label="Comparisons completed" aria-valuenow="${count}" aria-valuemin="0" aria-valuemax="12"><span style="width:${fraction}%"></span></div>
+      <section class="panel task-panel"><div class="panel-top"><span>Comparison <b class="mono">${pad(count+1)}</b></span></div>
       <div class="listening-stage"><div class="listening-symbol ${busy ? 'active' : ''}">${busy ? ICON.speaker : ICON.wave}</div><h2 id="play-status" aria-live="polite">${readyForAnswer?'Choose the louder interval.':busy?'Listen to both tones…':'Ready when you are.'}</h2><p>${readyForAnswer?'Replay the pair if needed. There is no feedback between comparisons.':'The difference adjusts as you go. Keep the computer volume fixed.'}</p></div>
       <div class="center">${readyForAnswer ? button('Replay tone pair', 'disc-replay') : primary(busy ? 'Playing…' : 'Play tone pair', 'disc-play', busy ? 'disabled' : '')}</div><div class="answer-grid">${button('<small>INTERVAL 01</small>First tone', 'answer-1', !readyForAnswer?'disabled':'')}${button('<small>INTERVAL 02</small>Second tone', 'answer-2', !readyForAnswer?'disabled':'')}</div></section>`);
   }
@@ -305,9 +324,9 @@ function renderPage() {
     const reviewed = !!s.review.demo_approved;
     shell('Researcher Review', 'Run the PsychoPy task with the Trigger Hub, then record the screening review below.', `
     ${taskPanel(true)}
-    <div class="review-grid"><section class="panel compact-panel"><div class="panel-top"><h2>Screening results</h2><span class="pill ${reviewed ? 'ok' : 'amber'}">${reviewed ? 'Reviewed' : 'Review required'}</span></div><div class="metrics-row compact"><div><strong>${s.threshold == null ? '—' : `${Number(s.threshold).toFixed(2)} dB`}</strong><span>demo threshold estimate</span></div><div><strong>${correct} / 12</strong><span>correct responses</span></div><div><strong>${flags}</strong><span>questionnaire items to review</span></div><div><strong>${ranking ? `${ranking.exact_matches} / 5` : '—'}</strong><span>tones ranked in place</span></div></div>
+    <div class="review-grid"><section class="panel compact-panel"><div class="panel-top"><h2>Screening results</h2><span class="pill ${reviewed ? 'ok' : 'amber'}">${reviewed ? 'Reviewed' : 'Review required'}</span></div><div class="metrics-row compact"><div><strong>${s.threshold == null ? '—' : `${Number(s.threshold).toFixed(2)} dB`}</strong><span>${session.protocol.discrimination_staircase?.rule === 'three_strike' ? `threshold · median of ${DISC_STRIKES} errors` : 'demo threshold estimate'}</span></div><div><strong>${correct} / ${s.discrimination.length}</strong><span>correct comparisons</span></div><div><strong>${flags}</strong><span>questionnaire items to review</span></div><div><strong>${ranking ? `${ranking.exact_matches} / 5` : '—'}</strong><span>tones ranked in place</span></div></div>
     <form id="review-form"><label for="review-note">Researcher note</label><textarea id="review-note" name="note" rows="2" placeholder="Optional note about this session">${escape(s.review.note || '')}</textarea><div class="review-actions"><label class="check-row"><input name="reviewed" type="checkbox" required ${reviewed ? 'checked' : ''}><span>I’ve reviewed the screening results.</span></label><button class="button" type="submit">Save review</button></div></form></section>
-    <aside class="panel muted-panel compact-panel"><p class="section-label">Protocol decision</p><h2>Eligibility stays open</h2><p>The study’s screening cutoff, full staircase length, and repeatability rule still need to be defined.</p><p class="small">Main-task gains are fixed across sessions. This threshold does not change them.</p><div class="summary-actions">${button('Repeat comparisons', 'repeat-disc')}${button('Repeat ranking', 'repeat-ranking')}</div></aside></div>`);
+    <aside class="panel muted-panel compact-panel"><p class="section-label">Protocol decision</p><h2>Eligibility stays open</h2><p>The study’s screening cutoff and repeatability rule still need to be defined.</p><p class="small">Main-task gains are fixed across sessions. This threshold does not change them.</p><div class="summary-actions">${button('Repeat comparisons', 'repeat-disc')}${button('Repeat ranking', 'repeat-ranking')}</div></aside></div>`);
   }
   if (s.phase === 'psychopy') shell('PsychoPy Task', 'The image and tone task runs in PsychoPy with Trigger Hub markers. Finish the session here once the run completes.', `
     ${taskPanel(true)}<div class="page-actions">${button('← Back to Researcher Review', 'back-review')}</div>`);
@@ -441,15 +460,18 @@ async function answer(value) {
   const s = state();
   const task = s.activeTask;
   const correct = value === task.louder_interval;
+  const strikes = discStrikes(s.discrimination) + (correct ? 0 : 1);
   s.discrimination.push({trial:s.discrimination.length+1, attempt_id:task.attempt_id,
-    delta_db:task.delta_db, louder_interval:task.louder_interval, plays:task.plays ?? 1, response:value, correct, rt_ms:Math.round(performance.now()-responseStart)});
+    delta_db:task.delta_db, louder_interval:task.louder_interval, plays:task.plays ?? 1, response:value, correct, strikes, rt_ms:Math.round(performance.now()-responseStart)});
   event('comparison_answered', s.discrimination.at(-1));
-  // Weighted up-down (Kaernbach 1991): a 3:1 up/down step ratio converges on ~75% correct.
-  // From the 6 dB start, 11 correct answers in a row reach the 0.5 dB floor on trial 12.
-  s.delta = correct ? Math.max(DISC_MIN_DB, s.delta - DISC_STEP_DOWN_DB) : Math.min(DISC_MAX_DB, s.delta + DISC_STEP_UP_DB);
+  s.delta = discDelta(s.discrimination);
   s.activeTask = null;
-  if (s.discrimination.length===12) {
-    s.threshold = s.discrimination.slice(-4).reduce((total,item)=>total+item.delta_db,0)/4;
+  if (strikes >= DISC_STRIKES) {
+    // Threshold = median dB difference of the comparisons answered incorrectly (the strikes),
+    // so one lapse at an easy level does not pull the estimate up.
+    const strikeDeltas = s.discrimination.filter(item => !item.correct).map(item => item.delta_db);
+    s.threshold = median(strikeDeltas);
+    event('discrimination_completed', {comparisons: s.discrimination.length, strike_deltas_db: strikeDeltas, threshold_db: s.threshold});
     s.phase = s.ranking?.results ? 'review' : 'ranking';
   }
   await save();
