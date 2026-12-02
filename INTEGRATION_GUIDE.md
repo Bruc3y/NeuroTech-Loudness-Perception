@@ -93,7 +93,7 @@ Sources: [motor-imagery task](https://github.com/Neurotech-BCI/ErrP/blob/main/ps
 
 ## Hardware event codes and timing
 
-The DSI-7 accepts four trigger bits, codes 0–15; reserve zero for reset. The existing native pilot uses 1–3 for image category, 4–8 for the five tone levels (70/75/80/85/90; the category is the image code sent just before it, since 15 category × level codes do not fit in four bits), 9 unused, 10 for rating prompt, 11 for response, 12 for run start, 13 for completion, 14 for abort/error, and 15 for baseline. Exact image, trial ID and rating remain in the richer task log and optional JSON LSL markers.
+The DSI-7 accepts four trigger bits, codes 0–15; reserve zero for reset. The existing native pilot uses 1–3 for image category, 4–8 for the five tone levels (70/75/80/85/90; the category is the image code sent just before it, since 15 category × level codes do not fit in four bits), 9 for a rest-break start, 10 for rating prompt, 11 for response, 12 for run start, 13 for completion, 14 for abort/error, and 15 for baseline. Exact image, trial ID and rating remain in the richer task log and optional JSON LSL markers.
 
 Keep the MMBT-S in the verified Simple/S mode with explicit resets; the current pilot requests 50-ms pulses. Pulse/P mode automatically resets at 8 ms. The mode and pulse route must be verified in acquired data. A successful USB serial write confirms only the write, not that the EEG recorder captured the pulse. Optional task LSL timestamps label software trigger requests, not measured acoustic onsets.
 

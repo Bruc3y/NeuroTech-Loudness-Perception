@@ -20,6 +20,17 @@ TONE_CODES = {level: 4 + index for index, level in enumerate(LEVELS)}  # 4-8
 SOA_RANGE_S = (1.0, 2.0)
 # Fixation after the rating response, before the fixed 1 s pre-image fixation.
 ITI_RANGE_S = (0.5, 1.5)
+# Rest breaks: after every 25th trial except the last (a 75-trial run rests after trials 25 and 50;
+# a 15-trial run has none). The break lasts at least BREAK_MIN_S, then the participant presses
+# SPACE to continue. Trigger code 9 marks each break's start.
+BREAK_EVERY_TRIALS = 25
+BREAK_MIN_S = 30
+BREAK_CODE = 9
+
+
+def break_after(trial, total):
+    """True if the participant rests after this trial (1-based) of a run of `total` trials."""
+    return trial % BREAK_EVERY_TRIALS == 0 and trial < total
 
 
 def trial_timing(count, seed):

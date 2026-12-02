@@ -38,7 +38,7 @@ REFERENCE = [] #Keeps the headset's linked-ears reference
 #Recordings from the old 2-level design (codes 4-9 = pleasant/neutral/unpleasant x 70/90) use
 #different meanings and must not be put in DATA_DIR.
 ALL_EVENT_CODES = {"pleasant": 1, "neutral": 2, "unpleasant": 3, "70dB": 4, "75dB": 5,
-            "80dB": 6, "85dB": 7, "90dB": 8, "loudness_prompt": 10,
+            "80dB": 6, "85dB": 7, "90dB": 8, "break_start": 9, "loudness_prompt": 10,
             "loudness_response": 11, "run_start": 12, "run_complete": 13, "abort": 14,
             "baseline_start": 15} #event codes for epoching
 

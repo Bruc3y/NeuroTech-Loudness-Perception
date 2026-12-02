@@ -9,6 +9,7 @@ import argparse
 import csv
 import json
 import hashlib
+import math
 import re
 import sys
 import wave
@@ -16,7 +17,7 @@ import wave
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 from station_common import (make_schedule, inventory, SOA_RANGE_S, ITI_RANGE_S,
-                            ENGINEERING_TRIALS, MAIN_TRIALS)
+                            ENGINEERING_TRIALS, MAIN_TRIALS, BREAK_MIN_S, BREAK_CODE, break_after)
 
 # File naming (see README "File naming"): recordings/sub-<participant>_ses-<NN>_run-<NN>/.
 # Keep ID_PATTERN and SESSION_PATTERN in step with PARTICIPANT_PATTERN and SESSION_ID_PATTERN in server.py.
@@ -141,8 +142,10 @@ def main():
     folder.mkdir(exist_ok=False)
     seed = int(datetime.now().timestamp() * 1000000)
     schedule = make_schedule(int(config["Trial count"]), seed)
+    break_trials = [row["trial"] for row in schedule if break_after(row["trial"], len(schedule))]
     expected = [12, 15] + [code for row in schedule for code in
-                            (row["image_code"], row["tone_code"], 10, 11)] + [13]
+                            (row["image_code"], row["tone_code"], 10, 11)
+                            + ((BREAK_CODE,) if row["trial"] in break_trials else ())] + [13]
     metadata = {"run_id": run_id, "participant": participant, "session": session,
                 "run": run_id.rsplit("-", 1)[1], "purpose": "worn_equipment_pilot", "seed": seed,
                 "web_session_id": args.web_session_id,
@@ -159,10 +162,13 @@ def main():
                 "image_to_tone_soa_range_s": list(SOA_RANGE_S),
                 "post_response_iti_range_s": list(ITI_RANGE_S),
                 "pre_image_fixation_s": 1.0,
+                "breaks_after_trials": break_trials, "break_min_seconds": BREAK_MIN_S,
+                "breaks": [],  # filled in as they happen: after_trial, seconds (actual length)
                 "pulse_requested_seconds": 0.05, "schedule": schedule,
                 "expected_nonzero_codes": expected,
                 "codes": {"1/2/3": "image: pleasant/neutral/unpleasant",
                           "4/5/6/7/8": "tone: 70/75/80/85/90 file label (category is the preceding image code)",
+                          "9": "rest break start (ends when the next trial's image code follows)",
                           "10": "rating prompt", "11": "rating response",
                           "12": "run start", "13": "run complete",
                           "14": "abort/error", "15": "eyes-open baseline start"},
@@ -334,10 +340,36 @@ def main():
             pictures[row["image_id"]].draw()
             win.clearBuffer()
 
+        def rest(done):
+            """Rest break: at least BREAK_MIN_S with a countdown, then SPACE continues. ESC still stops and saves."""
+            break_clock = core.Clock()
+            header = f"Short break: {done} of {len(schedule)} trials done.\n\n"
+
+            def countdown():
+                left = math.ceil(max(0.0, BREAK_MIN_S - break_clock.getTime()))
+                text.text = (header + "Relax, blink and stretch a little.\nPlease keep the headset on.\n\n"
+                             f"You can continue in {left} s.")
+                text.draw()
+
+            phase(countdown, BREAK_MIN_S, BREAK_CODE, "break_start", str(done))
+            text.text = header + "Press SPACE when you are ready to continue."
+            event.clearEvents()  # a SPACE pressed during the countdown does not skip ahead
+            while not event.getKeys(keyList=["space"]):
+                tick()
+                text.draw()
+                win.flip()
+            log("break_end", value=str(done))
+            metadata["breaks"].append({"after_trial": done, "seconds": round(break_clock.getTime(), 1)})
+            save_metadata()
+            phase(fixation.draw, 2.0)  # settle on the fixation before the next trial begins
+
+        breaks_note = (f"Short breaks after trials {' and '.join(map(str, break_trials))}.\n"
+                       if break_trials else "")
         text.text = (f"Run: {run_id}\n\nOn WINDOWS: start raw EEG + Trigger recording.\n"
                      "Save it under exactly this run name; leave 5 seconds before SPACE.\n\n"
                      "First: 30 seconds looking quietly at +.\n"
                      f"Then: {len(schedule)} image + one-second tone trials.\n"
+                     + breaks_note +
                      f"Audio: {audio_device['name']}\n"
                      f"Rate loudness with keys {RATING_MIN}-{RATING_MAX}. ESC stops and saves.\n\n"
                      "SPACE begins. No sound plays before you begin.")
@@ -415,6 +447,8 @@ def main():
                                    "rating": key, "response_time_s": rt})
             flush_trials()
             phase(fixation.draw, row["iti_s"])
+            if active_trial in break_trials:
+                rest(active_trial)
         active_trial = 0
         phase(fixation.draw, 1.0, 13, "run_complete")
         metadata["status"] = "completed"

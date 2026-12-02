@@ -60,5 +60,10 @@ class AssetTests(unittest.TestCase):
         self.assertNotEqual(trial_timing(75, 7), trial_timing(75, 8))
 
 
+    def test_rest_breaks_after_trials_25_and_50_only(self):
+        from station_common import break_after, MAIN_TRIALS, ENGINEERING_TRIALS
+        self.assertEqual([t for t in range(1, MAIN_TRIALS + 1) if break_after(t, MAIN_TRIALS)], [25, 50])
+        self.assertEqual([t for t in range(1, ENGINEERING_TRIALS + 1) if break_after(t, ENGINEERING_TRIALS)], [])
+
 if __name__ == "__main__":
     unittest.main()

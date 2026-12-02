@@ -5,7 +5,7 @@
 - **Five levels.** Main-task tones are now 70, 75, 80, 85 and 90 dB (file labels). The 75/80/85 WAVs are the extended 70 dB file scaled by +5/+10/+15 dB (every 24-bit sample × 10^(Δ/20), rounded); the 70 and 90 files are unchanged. See `derived_levels` in web/assets/audio/verification.json.
 - **75 images.** 25 per category (pleasant, neutral, unpleasant), 5 per category at each level. Every image appears once per session; no level plays three times in a row. **The station needs 25 `.jpg` files in each `web/assets/images/<category>/` folder and will not start until they are there.** After adding them, run `python3 station_common.py` to refresh web/assets/manifest.json.
 - **Trial counts.** The PsychoPy dialog offers 15 (engineering: each category × level once) or 75 trials.
-- **Trigger codes changed.** The DSI-7 has only four trigger bits (0–15), too few for 15 category × level tone codes. Tone codes now give the level only: 4–8 = 70/75/80/85/90. The category is the image code (1–3) sent just before it in the same trial. Code 9 is unused; 10–15 are unchanged. Runs recorded before this update used the old 4–9 meanings, which are saved in their run.json `codes`.
+- **Trigger codes changed.** The DSI-7 has only four trigger bits (0–15), too few for 15 category × level tone codes. Tone codes now give the level only: 4–8 = 70/75/80/85/90. The category is the image code (1–3) sent just before it in the same trial. Code 9 was unused in that update; it now marks the start of a rest break. 10–15 are unchanged. Runs recorded before this update used the old 4–9 meanings, which are saved in their run.json `codes`.
 - Not yet run with the headset. Run a fresh 15-trial pilot and check it with `check_pilot_recording.py` before collecting participants.
 
 ## November 17 update: launch PsychoPy from the website, timing changes
@@ -68,7 +68,7 @@ Sessions saved before this convention keep their old folders (`ses-<timestamp>-<
 3. In PsychoPy **Runner**, choose **File > Open** and select **Start_Pilot.psyrun**. Select psychopy_pilot.py and click Run. Runner's Open command opens a task list, not a Python script. Alternatively, switch to Coder, then open psychopy_pilot.py and Run.
 4. Choose 15 trials, playback gain 0.1, and the identified MMBT-S port (pre-filled with the detected /dev/cu.usbmodem* device; the number changes with the USB port or hub used, e.g. usbmodem101 or usbmodem1101). Confirm the checks. Turn down the intended audio output and use a comfortable volume. Avoid Bluetooth audio for the eventual timing validation.
 5. Leave the pilot waiting at its SPACE screen. On Windows, start raw EEG recording saved under exactly the displayed run name (e.g. `sub-P001_ses-01_run-01`; see [File naming](#file-naming)). Wait five seconds; then press SPACE on the Mac.
-6. Look quietly at the fixation for the 30-second eyes-open baseline. The 15 trials cover all three image categories at each of the five file levels. Each image appears 1.0–2.0 s (randomly jittered per trial, saved in run.json and trials.csv) before its one-second tone. Press 1–5 for perceived loudness (1 = quietest, 5 = loudest; runs before December 2026 used 1–7, and each run.json records its `rating_scale`). ESC stops and saves a partial run.
+6. Look quietly at the fixation for the 30-second eyes-open baseline. The 15 trials cover all three image categories at each of the five file levels. Each image appears 1.0–2.0 s (randomly jittered per trial, saved in run.json and trials.csv) before its one-second tone. A 75-trial run pauses for a short rest after trials 25 and 50: a countdown of at least 30 seconds, then the participant presses SPACE when ready (each break's length is saved in run.json `breaks`). Press 1–5 for perceived loudness (1 = quietest, 5 = loudest; runs before December 2026 used 1–7, and each run.json records its `rating_scale`). ESC stops and saves a partial run.
 7. After the completion screen, leave five seconds of EEG, then stop/save on Windows. Retain its raw CSV, acquisition log and optional filtered/EDF companions. Transfer copies into the matching Mac recording folder or provide their exact paths for review.
 8. Verify the raw EEG Trigger channel against run.json and the Mac events.csv before concluding that markers arrived. Inspect baseline traces and signal contact separately. No pass is claimed merely because the Mac serial writes succeeded.
 
@@ -81,7 +81,7 @@ The Mac outputs are in recordings/sub-<ID>_ses-<NN>_run-<NN>/: run.json (saved r
 | 0 | Reset / no event |
 | 1, 2, 3 | Pleasant, neutral, unpleasant image request |
 | 4, 5, 6, 7, 8 | Tone: 70 / 75 / 80 / 85 / 90-label (category = the preceding image code) |
-| 9 | Unused |
+| 9 | Rest break start (75-trial runs: after trials 25 and 50); the break ends when the next trial's image code follows |
 | 10 | Rating prompt |
 | 11 | Rating response; response value is in the Mac log |
 | 12 | Run start |
@@ -89,7 +89,7 @@ The Mac outputs are in recordings/sub-<ID>_ses-<NN>_run-<NN>/: run.json (saved r
 | 14 | Abort/error |
 | 15 | Start of 30-second eyes-open baseline |
 
-Each pulse requests at least 50 ms high, followed by zero. The box must be in S mode; P mode auto-resets after 8 ms. Serial settings are 9600 baud, 8 data bits, no parity, one stop bit, no flow control. All event codes fit the DSI-7's four trigger bits. A complete 15-trial recording contains 63 nonzero pulses (a 75-trial recording, 303): 12, 15, then image/tone/10/11 for each randomized trial, then 13. Use run.json for the exact order.
+Each pulse requests at least 50 ms high, followed by zero. The box must be in S mode; P mode auto-resets after 8 ms. Serial settings are 9600 baud, 8 data bits, no parity, one stop bit, no flow control. All event codes fit the DSI-7's four trigger bits. A complete 15-trial recording contains 63 nonzero pulses (a 75-trial recording, 305): 12, 15, then image/tone/10/11 for each randomized trial, a 9 at each rest break, then 13. Use run.json for the exact order.
 
 The native 75-trial option uses every image exactly once, with 5 images per category assigned to each of the five levels and no three identical audio levels consecutively. It is an optional pilot design. The 15-trial test and the illustrative browser screening are not a finalized participant protocol.
 
