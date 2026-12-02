@@ -42,6 +42,7 @@ ALL_EVENT_CODES = {"pleasant": 1, "neutral": 2, "unpleasant": 3, "70dB": 4, "75d
             "loudness_response": 11, "run_start": 12, "run_complete": 13, "abort": 14,
             "baseline_start": 15} #event codes for epoching
 
+#Old-design recordings are kept in data/old_design/ (outside DATA_DIR), e.g. LP_PsychoPy-Test_002_raw.
 EVENT_ID = {"70dB": 4, "75dB": 5, "80dB": 6, "85dB": 7, "90dB": 8} #only the tones are used for ERP analysis
 
 TMIN, TMAX = -0.2, 0.6 #seconds around each sound onset
@@ -60,3 +61,14 @@ TONE_GROUPS = {"quieter": ["70dB", "75dB", "80dB"],
                "louder": ["85dB", "90dB"]}
 
 DASHBOARD_DIR = ROOT / "dashboard"
+# ONE shared data file read by BOTH web pages (preprocessing/dashboard/ and web/), so they stay in sync
+# and neither page depends on the other. make_dashboard.py writes it; never edit it by hand.
+SHARED_DATA_JS = ROOT.parent / "shared" / "eeg_data.js"
+
+# --- Amplitude (amplitude.py) -----------------------------------------------
+# Loudness value of each tone, used for the slope. Replace with the real levels (e.g. dB) when known,
+# and set LOUDNESS_UNIT to match. Default numbering assumes EVENT_ID runs quiet -> loud.
+# 5-level design: 70, 75, 80, 85, 90 dB (codes 4-8).
+LOUDNESS_LEVELS = {"70dB": 70, "75dB": 75, "80dB": 80, "85dB": 85, "90dB": 90}
+LOUDNESS_UNIT = "dB"              # e.g. "dB" once LOUDNESS_LEVELS holds dB values
+N_PERMUTATIONS = 2000             # permutations for each participant's slope p-value

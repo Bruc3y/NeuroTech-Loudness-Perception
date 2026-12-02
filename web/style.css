@@ -1192,7 +1192,7 @@ main {
   gap:8px;
 }
 
-/* EEG dashboard inside the station. Its rules come from /dashboard/style.css (scoped to .dash)
+/* EEG dashboard inside the station. Its rules come from /shared/eeg_dashboard.css (scoped to .dash)
    and use the same tokens as this file. */
 .dash-empty {
   max-width:640px;

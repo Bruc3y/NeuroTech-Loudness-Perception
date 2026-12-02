@@ -5,11 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NeuroNerds · EEG dashboard</title>
 
-    <!-- IBM Plex, then the shared tokens (the same file the study station uses), then the dashboard's own rules. -->
+    <!-- IBM Plex, the shared tokens and dashboard styles (shared/, also used by the study station), then this page's own chrome. -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="../../web/tokens.css">
+    <link rel="stylesheet" href="../../shared/tokens.css">
+    <link rel="stylesheet" href="../../shared/eeg_dashboard.css">
     <link rel="stylesheet" href="style.css">
 </head>
 <body class="dash dash-standalone">
@@ -31,7 +32,10 @@
 
     <div class="tooltip" id="tooltip" role="status" hidden></div>
 
-    <script src="data.js"></script>
+    <!-- The shared data file must load first: it defines window.EEG_DATA, which the scripts below read.
+         web/index.html loads the SAME file, so both pages always show the same results. -->
+    <script src="../../shared/eeg_data.js"></script>
+    <script src="../../shared/eeg_dashboard.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

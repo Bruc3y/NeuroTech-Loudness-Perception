@@ -108,28 +108,30 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(all(len(set(levels[i:i+3])) > 1 for i in range(73)))
         self.assertEqual(self.call('/api/sessions/' + session['id'])[1]['state']['schedule'], rows)
 
-    def test_dashboard_files_served_from_preprocessing(self):
-        original = station.DASHBOARD
+    def test_shared_dashboard_files_served(self):
+        original = station.SHARED
         with tempfile.TemporaryDirectory() as folder:
-            station.DASHBOARD = Path(folder)
+            station.SHARED = Path(folder)
             try:
-                (station.DASHBOARD / "app.js").write_text("window.EEGDashboard = {};")
-                (station.DASHBOARD / "style.css").write_text(".dash {}")
-                status, body = self.call("/dashboard/app.js")
+                (station.SHARED / "eeg_dashboard.js").write_text("window.EEGDashboard = {};")
+                (station.SHARED / "eeg_dashboard.css").write_text(".dash {}")
+                (station.SHARED / "tokens.css").write_text(":root {}")
+                status, body = self.call("/shared/eeg_dashboard.js")
                 self.assertEqual((status, body), (200, b"window.EEGDashboard = {};"))
-                self.assertEqual(self.call("/dashboard/style.css")[0], 200)
-                # data.js is written by make_dashboard.py; before that the route says so.
-                status, body = self.call("/dashboard/data.js?t=1")
+                self.assertEqual(self.call("/shared/eeg_dashboard.css")[0], 200)
+                self.assertEqual(self.call("/shared/tokens.css")[0], 200)
+                # eeg_data.js is written by make_dashboard.py; before that the route says how to make it.
+                status, body = self.call("/shared/eeg_data.js?t=1")
                 self.assertEqual(status, 404)
-                self.assertIn("make_dashboard.py", body["error"])
-                (station.DASHBOARD / "data.js").write_text("window.EEG_DATA = {};")
-                self.assertEqual(self.call("/dashboard/data.js?t=2"), (200, b"window.EEG_DATA = {};"))
-                # Shared colour/font tokens, also linked by the standalone dashboard.
-                self.assertEqual(self.call("/tokens.css")[0], 200)
-                for route in ("/dashboard/index.html", "/dashboard/DESIGN.md", "/dashboard/../server.py", "/dashboard/"):
+                self.assertIn("Refresh", body["error"])
+                (station.SHARED / "eeg_data.js").write_text("window.EEG_DATA = {};")
+                self.assertEqual(self.call("/shared/eeg_data.js?t=2"), (200, b"window.EEG_DATA = {};"))
+                # Nothing else from shared/ or the preprocessing folder is served.
+                for route in ("/shared/", "/shared/README.md", "/shared/../server.py", "/dashboard/app.js",
+                              "/dashboard/data.js", "/tokens.css"):
                     self.assertEqual(self.call(route)[0], 404)
             finally:
-                station.DASHBOARD = original
+                station.SHARED = original
 
     def refresh_in(self, folder, fail_script=None):
         """Point the server at a fake preprocessing folder whose venv Python logs each script it runs."""
@@ -169,6 +171,20 @@ class SessionTests(unittest.TestCase):
             finally:
                 station.PREPROCESSING = original
 
+    def test_dashboard_refresh_uses_pilot_script_while_it_exists(self):
+        original = station.PREPROCESSING
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                self.refresh_in(folder)
+                (Path(folder) / "pilot.py").write_text("# pilot settings")
+                status, body = self.call("/api/dashboard/refresh", {})
+                self.assertEqual(status, 202)
+                done = self.wait_for_refresh()
+                self.assertEqual(done["state"], "done")
+                self.assertEqual((Path(folder) / "ran.txt").read_text().split(), ["pipeline.py", "pilot.py"])
+            finally:
+                station.PREPROCESSING = original
+
     def test_dashboard_refresh_stops_at_failed_step(self):
         original = station.PREPROCESSING
         with tempfile.TemporaryDirectory() as folder:
@@ -184,32 +200,32 @@ class SessionTests(unittest.TestCase):
                 station.PREPROCESSING = original
 
     def test_dashboard_freshness_follows_data_dir(self):
-        original = (station.PREPROCESSING, station.DASHBOARD)
+        original = (station.PREPROCESSING, station.SHARED)
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             try:
-                station.PREPROCESSING, station.DASHBOARD = root, root / "dashboard"
+                station.PREPROCESSING, station.SHARED = root, root / "shared"
                 (root / "config.py").write_text("from pathlib import Path\nROOT = Path(__file__).resolve().parent\n"
                                                 "DATA_DIR = ROOT / 'data' / 'raw'\nOUT_DIR = ROOT / 'output'\n")
-                for sub in ("data/raw", "output", "dashboard"):
+                for sub in ("data/raw", "output", "shared"):
                     (root / sub).mkdir(parents=True)
                 (root / "data/raw/P001.edf").write_bytes(b"x")
                 fresh = lambda: self.call("/api/dashboard/refresh")[1]["freshness"]
                 self.assertEqual((fresh()["up_to_date"], fresh()["new"], fresh()["unbuilt"]), (False, ["P001"], True))
                 (root / "output/run_summary.csv").write_text("file,status\nP001,OK\n")
-                (root / "dashboard/data.js").write_text("window.EEG_DATA = {};")
+                (root / "shared/eeg_data.js").write_text("window.EEG_DATA = {};")
                 self.assertTrue(fresh()["up_to_date"])
                 (root / "data/raw/P002.edf").write_bytes(b"x")             # a new recording is saved
                 self.assertEqual((fresh()["up_to_date"], fresh()["new"]), (False, ["P002"]))
                 (root / "output/run_summary.csv").write_text("file,status\nP001,OK\nP002,OK\n")
-                built = (root / "dashboard/data.js").stat().st_mtime
+                built = (root / "shared/eeg_data.js").stat().st_mtime
                 import os
                 os.utime(root / "output/run_summary.csv", (built - 10, built - 10))
                 os.utime(root / "data/raw/P002.edf", (built - 10, built - 10))
                 os.utime(root / "data/raw/P001.edf", (built + 10, built + 10))  # re-exported after the build
                 self.assertEqual((fresh()["up_to_date"], fresh()["changed"]), (False, ["P001"]))
             finally:
-                station.PREPROCESSING, station.DASHBOARD = original
+                station.PREPROCESSING, station.SHARED = original
 
     def test_full_72_trial_export_and_saved_order(self):
         _, session = self.call('/api/sessions', {'participant': 'FULL72'})
