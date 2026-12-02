@@ -6,6 +6,7 @@ import json
 import os
 import random
 import re
+import statistics
 import subprocess
 import sys
 import threading
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, unquote
-from station_common import inventory, browser_schedule, SOA_RANGE_S
+from station_common import inventory, browser_schedule, SOA_RANGE_S, LEVELS, MAIN_TRIALS
 
 ROOT = Path(__file__).resolve().parent
 LOCK = threading.Lock()
@@ -36,6 +37,13 @@ PREPROCESSING = ROOT / "preprocessing"
 REFRESH_STEPS = (("Processing recordings", "pipeline.py"), ("Building the dashboard", "make_dashboard.py"))
 REFRESH = {"state": "idle"}  # The most recent refresh: idle | running | done | failed
 REFRESH_LOCK = threading.Lock()
+# Sound discrimination rule for new sessions. Keep in step with DISC_* in web/app.js.
+DISCRIMINATION_STAIRCASE = {"rule": "three_strike", "up_down": "1-down until the first error, then 2-down/1-up",
+    "correct_in_row_to_step_down": {"before_first_error": 1, "after_first_error": 2},
+    "start_db": 6, "step_down_db": 0.5, "step_up_db": 0.5, "fine_step_db": 0.25,
+    "fine_rule": "a step down from 0.5 dB goes to 0.25 dB (the floor); an error at 0.25 dB returns to 0.5 dB",
+    "target_percent_correct": 70.7, "strikes_to_stop": 3, "max_trials": None,
+    "estimator": "median delta_db of the incorrect comparisons"}
 
 
 def psychopy_command():
@@ -273,17 +281,29 @@ def export_files(session):
                      "eeg_recorded": False, "audio_calibrated": False})
     screening = [{"question": key, "response": value}
                  for key, value in state.get("screening", {}).items()]
+    discrimination = state.get("discrimination", [])
+    rule = (session["protocol"].get("discrimination_staircase") or {}).get("rule")
+    if rule == "three_strike":
+        strike_deltas = [item.get("delta_db") for item in discrimination if not item.get("correct")]
+        threshold = {"method": "three-strike staircase (start 6 dB; 1-down until the first error, then 2-down/1-up; "
+                               "-0.5 dB per step down, +0.5 dB per error; a step down from 0.5 dB goes to 0.25 dB, an "
+                               "error at 0.25 dB returns to 0.5 dB); ends at the third error; estimate is the median of "
+                               "the three error deltas",
+                     "comparisons": len(discrimination), "strike_deltas_db": strike_deltas,
+                     "mean_strike_delta_db": statistics.mean(strike_deltas) if strike_deltas else None}
+    else:  # Sessions created before the three-strike rule.
+        threshold = {"method": "12-trial demo, weighted up-down staircase (start 6 dB; -0.5 dB per correct, "
+                               "+1.5 dB per error; 0.5-10 dB); last four tested deltas averaged"}
     encode = lambda value: json.dumps(value, indent=2, ensure_ascii=False).encode("utf-8")
     return {
         "manifest.json": encode(metadata),
         "session.json": encode(session),
         "screening/questionnaire.csv": csv_bytes(screening, ["question", "response"]),
-        "screening/discrimination_trials.csv": csv_bytes(state.get("discrimination", []),
-            ["trial", "attempt_id", "delta_db", "louder_interval", "plays", "response", "correct", "rt_ms"]),
+        "screening/discrimination_trials.csv": csv_bytes(discrimination,
+            ["trial", "attempt_id", "delta_db", "louder_interval", "plays", "response", "correct", "strikes", "rt_ms"]),
         "screening/loudness_ranking.csv": csv_bytes((state.get("ranking") or {}).get("results", []),
             ["label", "level_db", "gain", "audio_path", "expected_rank", "rank", "correct", "plays"]),
-        "screening/threshold.json": encode({"estimate_delta_db": state.get("threshold"),
-            "method": "12-trial demo, weighted up-down staircase (start 6 dB; -0.5 dB per correct, +1.5 dB per error; 0.5-10 dB); last four tested deltas averaged",
+        "screening/threshold.json": encode({"estimate_delta_db": state.get("threshold"), **threshold,
             "validated": False, "eligibility": "not_assessed",
             "review": state.get("review", {})}),
         "behavior/trials.csv": csv_bytes(state.get("ratings", []),
@@ -429,15 +449,14 @@ class Handler(SimpleHTTPRequestHandler):
                     seed = int(uuid.uuid4().hex[:8], 16)
                     session = {"id": session_id, "participant": participant, "created_at": now(),
                         "updated_at": now(), "revision": 0, "mode": "demo",
-                        "protocol": {"version": "prototype-0.5-72-balanced-jittered-soa-ranking", "tone_hz": 1000, "tone_seconds": 1.0,
-                            "ramp_seconds": 0.01, "discrimination_trials": 12, "main_trials": 72,
-                            "discrimination_staircase": {"rule": "weighted_up_down", "start_db": 6, "step_down_db": 0.5,
-                                "step_up_db": 1.5, "min_db": 0.5, "max_db": 10, "target_percent_correct": 75},
+                        "protocol": {"version": "prototype-0.7-75-5level-balanced-jittered-soa-ranking-3strike-1down-then-2down1up", "tone_hz": 1000, "tone_seconds": 1.0,
+                            "ramp_seconds": 0.01, "discrimination_trials": None, "main_trials": MAIN_TRIALS,
+                            "discrimination_staircase": dict(DISCRIMINATION_STAIRCASE),
                             "schedule_seed": seed, "max_consecutive_same_level": 2,
                             "image_to_tone_soa_range_s": list(SOA_RANGE_S),
                             "screening_cutoff": None, "image_source": "supplied_finalized_image_set",
-                            "audio_source": "supplied_70_90_extended_wav", "main_playback_gain": 0.1,
-                            "level_labels": ["70", "90"], "acoustic_calibration_verified": False,
+                            "audio_source": "supplied_70_90_extended_wav_with_scaled_75_80_85", "main_playback_gain": 0.1,
+                            "level_labels": list(LEVELS), "acoustic_calibration_verified": False,
                             "loudness_ranking": {"letters": list(RANKING_LETTERS), "levels_db": list(RANKING_LEVELS_DB),
                                 "assignment": "letter-to-level shuffled per session; saved in state.ranking.assignment",
                                 "source_audio": STIMULI["audio"]["70"],

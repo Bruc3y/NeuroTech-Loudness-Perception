@@ -1,5 +1,13 @@
 # NeuroNerds loudness station
 
+## December 1 update: five audio levels, 75 images
+
+- **Five levels.** Main-task tones are now 70, 75, 80, 85 and 90 dB (file labels). The 75/80/85 WAVs are the extended 70 dB file scaled by +5/+10/+15 dB (every 24-bit sample × 10^(Δ/20), rounded); the 70 and 90 files are unchanged. See `derived_levels` in web/assets/audio/verification.json.
+- **75 images.** 25 per category (pleasant, neutral, unpleasant), 5 per category at each level. Every image appears once per session; no level plays three times in a row. **The station needs 25 `.jpg` files in each `web/assets/images/<category>/` folder and will not start until they are there.** After adding them, run `python3 station_common.py` to refresh web/assets/manifest.json.
+- **Trial counts.** The PsychoPy dialog offers 15 (engineering: each category × level once) or 75 trials.
+- **Trigger codes changed.** The DSI-7 has only four trigger bits (0–15), too few for 15 category × level tone codes. Tone codes now give the level only: 4–8 = 70/75/80/85/90. The category is the image code (1–3) sent just before it in the same trial. Code 9 is unused; 10–15 are unchanged. Runs recorded before this update used the old 4–9 meanings, which are saved in their run.json `codes`.
+- Not yet run with the headset. Run a fresh 15-trial pilot and check it with `check_pilot_recording.py` before collecting participants.
+
 ## November 17 update: launch PsychoPy from the website, timing changes
 
 - **Launch from the website.** At the Researcher review step (or before the first browser trial), the **EEG session** panel has a **Launch PsychoPy task** button. The local server starts `psychopy_pilot.py` with PsychoPy's own Python (`/Applications/PsychoPy.app`; set `PSYCHOPY_PYTHON` to override), prefilled with the participant ID and linked to the web session. PsychoPy still shows its setup dialog and equipment checks, runs full screen, and sends the Trigger Hub markers. The panel shows progress; when the run completes, **Finish session with this run** links it to the web session. Launch output is logged in `data/sub-*/ses-*/psychopy/`. DSI-Streamer on Windows is still started/stopped by hand. Only one PsychoPy task runs at a time; the browser main task remains a no-trigger simulation.
@@ -8,7 +16,7 @@
 - **Full screen** is on by default (windowed timing on macOS is less reliable); the mouse is hidden and the measured frame rate is saved.
 - These changes have not yet been tested with the headset. Run a fresh six-trial pilot and check it with `check_pilot_recording.py` before collecting participants.
 
-Prepared November 13, 2026. This working copy contains all 72 supplied images and the two supplied 70/90-labeled tones extended to one second. Original source files remain unchanged. The Master Doc was used as project context; its meeting action items were not treated as instructions. The user's explicit 70/90 levels, one-second duration and 72-image instructions govern this revision; the latest meeting notes also specify 24 images per category split 12/12.
+Prepared November 13, 2026. This working copy then contained all 72 supplied images and the two supplied 70/90-labeled tones extended to one second (superseded by the December 1 update above). Original source files remain unchanged. The Master Doc was used as project context; its meeting action items were not treated as instructions. The user's explicit 70/90 levels, one-second duration and 72-image instructions govern this revision; the latest meeting notes also specify 24 images per category split 12/12.
 
 ## Start the website
 
@@ -16,7 +24,7 @@ The prepared website runs at http://127.0.0.1:8766 while its server is open. To 
 
 **Keep this folder out of OneDrive, iCloud Drive, Dropbox and similar synced folders** (for example, use `~/Projects/loudness-station`). Sync software can stall file writes mid-run. On November 18 a OneDrive stall raised `TimeoutError: [Errno 60]` while the event log was being saved and closed PsychoPy at trial 6 of 72. `data/` and `recordings/` are excluded from Git, so back up finished sessions separately, after the run.
 
-The home page offers a gallery with 24 pleasant, 24 neutral, and 24 unpleasant images. Each NEW browser session presents all 72 images exactly once, with 12 per category at each audio level. A saved random seed reproduces the order; neither level occurs three times consecutively. Existing sessions keep their previously saved schedules. Main trials play the actual extended WAVs at playback gain 0.1. The station-check and discrimination portions synthesize 1,000 Hz, one-second tones. After discrimination, a loudness-ranking step plays five tones labelled A–E at the 70, 75, 80, 85 and 90 dB labels. Which letter plays which level is shuffled for each session and reproducible from the session seed. It is saved in `state.ranking.assignment`, and levels are not shown to the participant. The participant ranks them 1 (quietest) to 5 (loudest), using each rank once, and the result appears at the researcher review. All five play the 70 dB WAV at gain 0.1 × 10^((level − 70)/20). The supplied 90 dB file is exactly that file at +20 dB, so the 70 and 90 levels match main-task playback. Each tone is scored against its true rank by level. Results are saved in the checkpoint and exported as `screening/loudness_ranking.csv`. Session checkpoints and ZIP exports include image identity, file hashes, audio path, relative level, rating, and timing requests. The browser records behavior; it does not operate PsychoPy, send hardware triggers, or acquire EEG. Its screening remains illustrative.
+The home page offers a gallery with 25 pleasant, 25 neutral, and 25 unpleasant images. Each NEW browser session presents all 75 images exactly once, with 5 per category at each of the five audio levels. A saved random seed reproduces the order; no level occurs three times consecutively. Existing sessions keep their previously saved schedules. Main trials play the actual extended WAVs at playback gain 0.1. The station-check and discrimination portions synthesize 1,000 Hz, one-second tones. After discrimination, a loudness-ranking step plays five tones labelled A–E at the 70, 75, 80, 85 and 90 dB labels. Which letter plays which level is shuffled for each session and reproducible from the session seed. It is saved in `state.ranking.assignment`, and levels are not shown to the participant. The participant ranks them 1 (quietest) to 5 (loudest), using each rank once, and the result appears at the researcher review. All five play the 70 dB WAV at gain 0.1 × 10^((level − 70)/20). The 75–90 dB files are that file at +5 to +20 dB, so every ranking level matches main-task playback. Each tone is scored against its true rank by level. Results are saved in the checkpoint and exported as `screening/loudness_ranking.csv`. Session checkpoints and ZIP exports include image identity, file hashes, audio path, relative level, rating, and timing requests. The browser records behavior; it does not operate PsychoPy, send hardware triggers, or acquire EEG. Its screening remains illustrative.
 
 ## LSL and the recommended architecture
 
@@ -29,9 +37,9 @@ The native pilot now offers an optional **Publish LSL task markers** checkbox. I
 1. Keep the headset and Bluetooth antenna connected to Windows DSI-Streamer. Keep the MMBT-S USB connected to the Mac and its supported trigger cable connected to the DSI-7. The user confirmed S/Simple mode and the connected trigger route in this chat.
 2. Follow the manufacturer's sensor/reference contact checks on the wearer. Use the working Windows recording configuration and save raw CSV with the Trigger channel. The previous off-head 15-pulse test already passed; it did not establish scalp signal quality.
 3. In PsychoPy **Runner**, choose **File > Open** and select **Start_Pilot.psyrun**. Select psychopy_pilot.py and click Run. Runner's Open command opens a task list, not a Python script. Alternatively, switch to Coder, then open psychopy_pilot.py and Run.
-4. Choose six trials, playback gain 0.1, and the identified MMBT-S port (pre-filled with the detected /dev/cu.usbmodem* device; the number changes with the USB port or hub used, e.g. usbmodem101 or usbmodem1101). Confirm the checks. Turn down the intended audio output and use a comfortable volume. Avoid Bluetooth audio for the eventual timing validation.
+4. Choose 15 trials, playback gain 0.1, and the identified MMBT-S port (pre-filled with the detected /dev/cu.usbmodem* device; the number changes with the USB port or hub used, e.g. usbmodem101 or usbmodem1101). Confirm the checks. Turn down the intended audio output and use a comfortable volume. Avoid Bluetooth audio for the eventual timing validation.
 5. Leave the pilot waiting at its SPACE screen. On Windows, start raw EEG recording with the displayed run name. Wait five seconds; then press SPACE on the Mac.
-6. Look quietly at the fixation for the 30-second eyes-open baseline. The six trials cover all three image categories at both supplied file levels. Each image appears 1.0–2.0 s (randomly jittered per trial, saved in run.json and trials.csv) before its one-second tone. Press 1-7 for perceived loudness. ESC stops and saves a partial run.
+6. Look quietly at the fixation for the 30-second eyes-open baseline. The 15 trials cover all three image categories at each of the five file levels. Each image appears 1.0–2.0 s (randomly jittered per trial, saved in run.json and trials.csv) before its one-second tone. Press 1-7 for perceived loudness. ESC stops and saves a partial run.
 7. After the completion screen, leave five seconds of EEG, then stop/save on Windows. Retain its raw CSV, acquisition log and optional filtered/EDF companions. Transfer copies into the matching Mac recording folder or provide their exact paths for review.
 8. Verify the raw EEG Trigger channel against run.json and the Mac events.csv before concluding that markers arrived. Inspect baseline traces and signal contact separately. No pass is claimed merely because the Mac serial writes succeeded.
 
@@ -43,9 +51,8 @@ The Mac outputs are in recordings/<study-ID_timestamp>/: run.json (saved randomi
 |---|---|
 | 0 | Reset / no event |
 | 1, 2, 3 | Pleasant, neutral, unpleasant image request |
-| 4, 5 | Pleasant: 70-label / 90-label tone |
-| 6, 7 | Neutral: 70-label / 90-label tone |
-| 8, 9 | Unpleasant: 70-label / 90-label tone |
+| 4, 5, 6, 7, 8 | Tone: 70 / 75 / 80 / 85 / 90-label (category = the preceding image code) |
+| 9 | Unused |
 | 10 | Rating prompt |
 | 11 | Rating response; response value is in the Mac log |
 | 12 | Run start |
@@ -53,9 +60,9 @@ The Mac outputs are in recordings/<study-ID_timestamp>/: run.json (saved randomi
 | 14 | Abort/error |
 | 15 | Start of 30-second eyes-open baseline |
 
-Each pulse requests at least 50 ms high, followed by zero. The box must be in S mode; P mode auto-resets after 8 ms. Serial settings are 9600 baud, 8 data bits, no parity, one stop bit, no flow control. All event codes fit the DSI-7's four trigger bits. A complete six-trial recording contains 27 nonzero pulses: 12, 15, then image/tone/10/11 for each of six randomized trials, then 13. Use run.json for the exact order.
+Each pulse requests at least 50 ms high, followed by zero. The box must be in S mode; P mode auto-resets after 8 ms. Serial settings are 9600 baud, 8 data bits, no parity, one stop bit, no flow control. All event codes fit the DSI-7's four trigger bits. A complete 15-trial recording contains 63 nonzero pulses (a 75-trial recording, 303): 12, 15, then image/tone/10/11 for each randomized trial, then 13. Use run.json for the exact order.
 
-The native 72-trial option uses every image exactly once, with 12 images per category assigned to each level and no three identical audio levels consecutively. It is an optional pilot design. The six-trial test and the illustrative browser screening are not a finalized participant protocol.
+The native 75-trial option uses every image exactly once, with 5 images per category assigned to each of the five levels and no three identical audio levels consecutively. It is an optional pilot design. The 15-trial test and the illustrative browser screening are not a finalized participant protocol.
 
 ## Review a Windows export
 
@@ -63,9 +70,9 @@ Use the supplied check_pilot_recording.py with the raw CSV and that run's run.js
 
 ## Audio verification
 
-Both WAVs are mono, 24-bit PCM at 48,000 Hz with exactly 48,000 samples (one second). The steady 1,000 Hz portion was extended by inserting 500 copies of a 48-sample middle cycle. The original first and last 250 ms, including both ramps, remain byte-for-byte identical. No silence, time stretching, gain normalization or pitch change was used. The plateau RMS level difference remains approximately 20.0000 dB, and peak values are unchanged. web/assets/audio/verification.json records the measurements and source/output SHA-256 values.
+All five WAVs are mono, 24-bit PCM at 48,000 Hz with exactly 48,000 samples (one second). The steady 1,000 Hz portion was extended by inserting 500 copies of a 48-sample middle cycle. The original first and last 250 ms, including both ramps, remain byte-for-byte identical. No silence, time stretching, gain normalization or pitch change was used. For the supplied 70/90 pair, the plateau RMS level difference remains approximately 20.0000 dB, and peak values are unchanged. The 75/80/85 files are the 70 dB file scaled by exactly +5/+10/+15 dB. web/assets/audio/verification.json records the measurements and source/output SHA-256 values.
 
-The 70/90 strings identify the supplied files. Actual dB SPL must be measured at the listening position with the final output chain. Default gain 0.1 applies a further 20 dB digital attenuation to both files for the equipment test. Physical trigger-to-sound latency needs external measurement before sound-locked ERP interpretation. PTB scheduling requests are logged separately from serial writes; neither is a measured acoustic onset.
+The 70–90 strings are file labels. Actual dB SPL must be measured at the listening position with the final output chain. Default gain 0.1 applies a further 20 dB digital attenuation to all files for the equipment test. Physical trigger-to-sound latency needs external measurement before sound-locked ERP interpretation. PTB scheduling requests are logged separately from serial writes; neither is a measured acoustic onset.
 
 ## Supplied Builder file
 
@@ -86,6 +93,6 @@ Prior verification, recorded before this revision: seven automated checks passed
 
 New sessions use the server-generated, saved 72-image schedule. It balances the six category/level combinations and limits audio runs to two, using the same scheduler as the native pilot. The browser finishes its checkpoint before displaying an image, waits for image decoding and rendering, then schedules the decoded one-second WAV with a fixed one-second lead. These are browser timing requests, not measured display or acoustic onsets. The image remains during the loudness rating and the next trial begins on a button press.
 
-The questionnaire and 12-comparison staircase remain demonstrations, not the approved ASHA form or a validated eligibility test. The discrimination task intentionally generates adjustable comparison tones; the two supplied fixed WAVs are used for the main task.
+The questionnaire and three-strike discrimination staircase (1-down until the first error, then 2-down/1-up; ends at the third error; threshold = median dB difference of the three errors) remain demonstrations, not the approved ASHA form or a validated eligibility test. The discrimination task intentionally generates adjustable comparison tones; the two supplied fixed WAVs are used for the main task.
 
 Current revision verification: all 11 automated checks passed, including 200 schedule seeds, all stimulus URLs, complete 72-rating save/export with synthetic responses, and unambiguous LSL outlet selection. Browser verification completed all 12 illustrative screening comparisons, two saved main-task ratings, a third playback, pause/resume, refresh recovery and partial-session saving. No EEG or hardware session was run for this update.

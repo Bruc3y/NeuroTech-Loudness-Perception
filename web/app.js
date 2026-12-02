@@ -4,15 +4,33 @@ const steps = ['Check-in', 'Station check', 'Screening', 'Sound discrimination',
 // task phase 'main', which occupies the same step.
 const phaseOrder = ['setup', 'screening', 'discrimination', 'ranking', 'review', 'psychopy', 'complete'];
 const stepPhase = phase => phase === 'main' ? 'psychopy' : phase;
-// Discrimination staircase (dB difference between the two tones). Keep in step with server.py.
+// Discrimination: three-strike staircase on the dB difference between the two tones.
+// Keep in step with server.py (protocol.discrimination_staircase).
 const DISC_START_DB = 6;
-const DISC_MIN_DB = 0.5;
-const DISC_MAX_DB = 10;
-const DISC_STEP_DOWN_DB = 0.5;
-const DISC_STEP_UP_DB = 1.5;
+const DISC_STEP_DB = 0.5;   // -0.5 dB on a step down, +0.5 dB after every error
+const DISC_FINE_DB = 0.25;  // a step down from 0.5 dB goes to 0.25 dB, the floor; an error there returns to 0.5 dB
+// 1-down until the first error (each correct answer steps down, to reach the hard range quickly),
+// then 2-down/1-up (two correct in a row to step down; converges on ~70.7% correct).
+const DISC_DOWN_AFTER_START = 1;
+const DISC_DOWN_AFTER = 2;
+const DISC_STRIKES = 3;     // the test ends at the third incorrect answer; there is no trial limit
+// Replays the whole answer history, so a resumed session keeps its correct-in-a-row count.
+function discDelta(trials) {
+  let delta = DISC_START_DB, run = 0, erred = false;
+  for (const item of trials) {
+    if (!item.correct) { delta = delta < DISC_STEP_DB ? DISC_STEP_DB : delta + DISC_STEP_DB; run = 0; erred = true; }
+    else if (++run === (erred ? DISC_DOWN_AFTER : DISC_DOWN_AFTER_START)) { delta = delta > DISC_STEP_DB ? delta - DISC_STEP_DB : DISC_FINE_DB; run = 0; }
+  }
+  return delta;
+}
+const discStrikes = trials => trials.filter(item => !item.correct).length;
+const median = values => {
+  const sorted = [...values].sort((a, b) => a - b), middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
 // The letter-to-level mapping is shuffled per session (state.ranking.assignment). All five
-// play the 70 dB WAV; the supplied 90 dB WAV is exactly that file at +20 dB, so the 70 and
-// 90 levels match main-task playback at gain 0.1.
+// play the 70 dB WAV; the 75-90 dB WAVs are that file at +5 to +20 dB, so every level
+// matches main-task playback at gain 0.1.
 const RANKING_LABELS = ['A', 'B', 'C', 'D', 'E'];
 const RANKING_LEVELS = [70, 75, 80, 85, 90];
 const rankingOptions = () => RANKING_LABELS.map(label => ({label, level_db: state().ranking.assignment[label]}));
@@ -171,7 +189,7 @@ function fileTone(trial, start = audio.currentTime + 0.06) {
 function gallery() {
   const dialog = document.createElement('dialog');
   dialog.style.maxWidth = '1000px';
-  dialog.innerHTML = `<div class="dialog-heading"><h2>Stimulus images · 72</h2><button class="close-button" aria-label="Close">×</button></div><p>24 per category. Unpleasant includes disturbing scenes.</p><label>Category <select id="gallery-category"><option value="pleasant">Pleasant</option><option value="neutral">Neutral</option><option value="unpleasant">Unpleasant</option></select></label><div id="gallery-images" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px"></div>`;
+  dialog.innerHTML = `<div class="dialog-heading"><h2>Supplied image set · ${stimuli.images.length} images</h2><button class="close-button" aria-label="Close">×</button></div><p>${stimuli.images.length / 3} images per category. The unpleasant category includes disturbing scenes.</p><label>Category <select id="gallery-category"><option value="pleasant">Pleasant</option><option value="neutral">Neutral</option><option value="unpleasant">Unpleasant</option></select></label><div id="gallery-images" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px"></div>`;
   document.body.append(dialog);
   const update = () => { dialog.querySelector('#gallery-images').innerHTML = stimuli.images.filter(item=>item.valence===dialog.querySelector('select').value).map(item=>`<figure style="margin:0"><img loading="lazy" src="${escape(encodeURI(item.path))}" alt="${escape(item.filename)}" style="width:100%;height:110px;object-fit:contain"><figcaption class="small">${escape(item.filename)}</figcaption></figure>`).join(''); };
   dialog.querySelector('select').onchange = update;
@@ -257,12 +275,12 @@ function shell(title, description, content) {
 
 // Steps the researcher runs after check-in, as listed on the home page.
 const PROTOCOL = [
-  ['Station check', 'Audio level and equipment check', '1 kHz tone'],
-  ['Screening', 'Hearing history questionnaire', '9 items'],
-  ['Sound discrimination', 'Adaptive 2IFC loudness discrimination', '12 trials'],
-  ['Loudness ranking', 'Rank 5 levels, quietest to loudest', '70–90 dB'],
-  ['Researcher review', 'Check screening results, launch PsychoPy', 'Manual'],
-  ['PsychoPy task', 'Image and tone trials, EEG markers via Trigger Hub', '72 trials'],
+  ['Station Check', 'Audio level and equipment confirmation', '1 kHz tone'],
+  ['Screening', 'Hearing case history questionnaire', '9 items'],
+  ['Sound Discrimination', 'Adaptive two-interval loudness comparison', 'Ends at 3 errors'],
+  ['Loudness Ranking', 'Order five levels, quietest to loudest', '70–90 dB'],
+  ['Researcher Review', 'Screening results and PsychoPy launch', 'Review'],
+  ['PsychoPy Task', 'Image and tone trials with Trigger Hub markers', '75 trials'],
 ];
 
 function home() {
@@ -461,11 +479,12 @@ function renderPage() {
       return `<fieldset><legend>${label}</legend>${choices(key,['Yes','No'])}</fieldset>${follow}`;
     }).join('')}<button class="button primary" type="submit">Continue to sound comparisons <span>→</span></button></form></section>`);
   if (s.phase === 'discrimination') {
-    const fraction = count / 12 * 100;
-    shell('Sound discrimination', 'Two tones play in sequence. Choose the louder one after both have finished.', `
-      <section class="panel task-panel"><div class="panel-top"><span>Comparison <b class="mono">${pad(Math.min(count+1,12))} / 12</b></span></div><div class="progress-track" role="progressbar" aria-label="Comparisons completed" aria-valuenow="${count}" aria-valuemin="0" aria-valuemax="12"><span style="width:${fraction}%"></span></div>
-      <div class="listening-stage"><div class="listening-symbol ${busy ? 'active' : ''}">${busy ? ICON.speaker : ICON.wave}</div><h2 id="play-status" aria-live="polite">${readyForAnswer?'Choose the louder interval.':busy?'Listen to both tones…':'Ready when you are.'}</h2>${readyForAnswer ? '' : '<p>Keep the computer volume fixed.</p>'}</div>
-      <div class="center">${readyForAnswer ? button('Replay tone pair', 'disc-replay') : primary(busy ? 'Playing…' : 'Play tone pair', 'disc-play', busy ? 'disabled' : '')}</div><div class="answer-grid">${button('<small>Interval 1</small>First tone', 'answer-1', !readyForAnswer?'disabled':'')}${button('<small>Interval 2</small>Second tone', 'answer-2', !readyForAnswer?'disabled':'')}</div></section>`);
+    // The length depends on the answers, so there is no total or progress bar, and the
+    // strike count is not shown: it would tell the participant which answers were wrong.
+    shell('Sound Discrimination', 'Two tones play in sequence. Choose the louder one after both have finished.', `
+      <section class="panel task-panel"><div class="panel-top"><span>Comparison <b class="mono">${pad(count+1)}</b></span></div>
+      <div class="listening-stage"><div class="listening-symbol ${busy ? 'active' : ''}">${busy ? ICON.speaker : ICON.wave}</div><h2 id="play-status" aria-live="polite">${readyForAnswer?'Choose the louder interval.':busy?'Listen to both tones…':'Ready when you are.'}</h2><p>${readyForAnswer?'Replay the pair if needed. There is no feedback between comparisons.':'The difference adjusts as you go. Keep the computer volume fixed.'}</p></div>
+      <div class="center">${readyForAnswer ? button('Replay tone pair', 'disc-replay') : primary(busy ? 'Playing…' : 'Play tone pair', 'disc-play', busy ? 'disabled' : '')}</div><div class="answer-grid">${button('<small>INTERVAL 01</small>First tone', 'answer-1', !readyForAnswer?'disabled':'')}${button('<small>INTERVAL 02</small>Second tone', 'answer-2', !readyForAnswer?'disabled':'')}</div></section>`);
   }
   if (s.phase === 'ranking') {
     const r = s.ranking;
@@ -486,9 +505,9 @@ function renderPage() {
     const reviewed = !!s.review.demo_approved;
     shell('Researcher review', 'Run the PsychoPy task with the Trigger Hub, then record the screening review below.', `
     ${taskPanel(true)}
-    <div class="review-grid"><section class="panel compact-panel"><div class="panel-top"><h2>Screening results</h2><span class="pill ${reviewed ? 'ok' : 'amber'}">${reviewed ? 'Reviewed' : 'Review required'}</span></div><div class="metrics-row compact"><div><strong>${s.threshold == null ? '—' : `${Number(s.threshold).toFixed(2)} dB`}</strong><span>Threshold estimate (demo)</span></div><div><strong>${correct} / 12</strong><span>Correct responses</span></div><div><strong>${flags}</strong><span>Screening items answered Yes</span></div><div><strong>${ranking ? `${ranking.exact_matches} / 5` : '—'}</strong><span>Tones ranked correctly</span></div></div>
+    <div class="review-grid"><section class="panel compact-panel"><div class="panel-top"><h2>Screening results</h2><span class="pill ${reviewed ? 'ok' : 'amber'}">${reviewed ? 'Reviewed' : 'Review required'}</span></div><div class="metrics-row compact"><div><strong>${s.threshold == null ? '—' : `${Number(s.threshold).toFixed(2)} dB`}</strong><span>${session.protocol.discrimination_staircase?.rule === 'three_strike' ? `threshold · median of ${DISC_STRIKES} errors` : 'demo threshold estimate'}</span></div><div><strong>${correct} / ${s.discrimination.length}</strong><span>correct comparisons</span></div><div><strong>${flags}</strong><span>questionnaire items to review</span></div><div><strong>${ranking ? `${ranking.exact_matches} / 5` : '—'}</strong><span>tones ranked in place</span></div></div>
     <form id="review-form"><label for="review-note">Researcher note</label><textarea id="review-note" name="note" rows="2" placeholder="Optional note about this session">${escape(s.review.note || '')}</textarea><div class="review-actions"><label class="check-row"><input name="reviewed" type="checkbox" required ${reviewed ? 'checked' : ''}><span>I’ve reviewed the screening results.</span></label><button class="button" type="submit">Save review</button></div></form></section>
-    <aside class="panel muted-panel compact-panel"><h2>Eligibility criteria</h2><p>Not defined yet: screening cutoff, staircase length, repeatability rule.</p><p class="small">This threshold does not change the main-task gains.</p><div class="summary-actions">${button('Repeat comparisons', 'repeat-disc')}${button('Repeat ranking', 'repeat-ranking')}</div></aside></div>`);
+    <aside class="panel muted-panel compact-panel"><p class="section-label">Protocol decision</p><h2>Eligibility stays open</h2><p>The study’s screening cutoff and repeatability rule still need to be defined.</p><p class="small">Main-task gains are fixed across sessions. This threshold does not change them.</p><div class="summary-actions">${button('Repeat comparisons', 'repeat-disc')}${button('Repeat ranking', 'repeat-ranking')}</div></aside></div>`);
   }
   if (s.phase === 'psychopy') shell('PsychoPy task', 'Finish the session here once the PsychoPy run completes.', `
     ${taskPanel(true)}<div class="page-actions">${button('← Back to researcher review', 'back-review')}</div>`);
@@ -498,7 +517,7 @@ function renderPage() {
       <section class="panel task-panel"><div class="panel-top"><span>Trial <b class="mono">${pad(s.ratings.length+1)} / ${s.schedule.length}</b></span><span>Browser simulation</span></div><div class="progress-track"><span style="width:${s.ratings.length/s.schedule.length*100}%"></span></div>
       ${busy || readyForAnswer ? `<div class="stimulus-frame">${artwork(trial)}</div>` : '<div class="trial-ready"><div class="fixation">+</div><h2>Ready for the next trial</h2><p>The image appears first. A tone follows one to two seconds later.</p></div>'}
       ${readyForAnswer ? `<form id="rating-form"><fieldset class="rating-field"><legend>How loud did the tone feel?</legend><div class="rating-options">${[1,2,3,4,5,6,7].map(value=>`<label><input type="radio" name="rating" value="${value}" required><span>${value}</span></label>`).join('')}</div><div class="scale-labels"><span>Very quiet</span><span>Very loud</span></div></fieldset><div class="center"><button class="button primary" type="submit">${s.ratings.length===s.schedule.length-1?'Finish session':'Save rating & continue'}<span>→</span></button></div></form>` : `<div class="center">${primary(busy?'Playing trial…':'Begin trial', 'main-play', busy?'disabled':'')}</div>`}
-      <p class="task-footnote">No triggers · playback gain 0.1 · uncalibrated</p></section>${s.ratings.length === 0 && !busy && !readyForAnswer ? taskPanel() : ''}`);
+      <p class="task-footnote">Browser simulation · no triggers · 70–90 dB-labeled WAVs · playback gain 0.1 · uncalibrated</p></section>${s.ratings.length === 0 && !busy && !readyForAnswer ? taskPanel() : ''}`);
   }
   if (['complete','aborted'].includes(s.phase)) shell(s.phase==='complete'?'Session complete':'Session ended early', 'Responses and the event log are saved on this computer.', `
     <section class="panel summary-panel"><span class="completion-mark ${s.phase}">${s.phase==='complete'?ICON.check:ICON.pause}</span><h2 class="mono">${escape(session.participant)}</h2><div class="summary-metrics"><div><strong>${s.discrimination.length}</strong><span>comparisons saved</span></div><div><strong>${s.psychopy_run ? s.psychopy_run.trials_done : s.ratings.length}</strong><span>ratings saved${s.psychopy_run ? ' (PsychoPy)' : ''}</span></div><div><strong>${s.psychopy_run ? 'Linked' : '0'}</strong><span>${s.psychopy_run ? 'PsychoPy run · verify EEG file' : 'EEG samples acquired'}</span></div></div>${s.psychopy_run ? `<p class="small storage-path">PsychoPy run ${escape(s.psychopy_run.run_id)} → ${escape(s.psychopy_run.folder)}</p>` : ''}<div class="inline-note">Simulation record: demo responses and browser event times.</div><div class="summary-actions"><a class="button primary" href="/api/sessions/${session.id}/export">Download session ZIP <span>↓</span></a>${button('New participant', 'home')}</div><p class="small storage-path">${escape(station.data_directory)} / sub-${escape(session.participant)} / ses-${escape(session.id)}</p></section>`);
@@ -622,15 +641,18 @@ async function answer(value) {
   const s = state();
   const task = s.activeTask;
   const correct = value === task.louder_interval;
+  const strikes = discStrikes(s.discrimination) + (correct ? 0 : 1);
   s.discrimination.push({trial:s.discrimination.length+1, attempt_id:task.attempt_id,
-    delta_db:task.delta_db, louder_interval:task.louder_interval, plays:task.plays ?? 1, response:value, correct, rt_ms:Math.round(performance.now()-responseStart)});
+    delta_db:task.delta_db, louder_interval:task.louder_interval, plays:task.plays ?? 1, response:value, correct, strikes, rt_ms:Math.round(performance.now()-responseStart)});
   event('comparison_answered', s.discrimination.at(-1));
-  // Weighted up-down (Kaernbach 1991): a 3:1 up/down step ratio converges on ~75% correct.
-  // From the 6 dB start, 11 correct answers in a row reach the 0.5 dB floor on trial 12.
-  s.delta = correct ? Math.max(DISC_MIN_DB, s.delta - DISC_STEP_DOWN_DB) : Math.min(DISC_MAX_DB, s.delta + DISC_STEP_UP_DB);
+  s.delta = discDelta(s.discrimination);
   s.activeTask = null;
-  if (s.discrimination.length===12) {
-    s.threshold = s.discrimination.slice(-4).reduce((total,item)=>total+item.delta_db,0)/4;
+  if (strikes >= DISC_STRIKES) {
+    // Threshold = median dB difference of the comparisons answered incorrectly (the strikes),
+    // so one lapse at an easy level does not pull the estimate up.
+    const strikeDeltas = s.discrimination.filter(item => !item.correct).map(item => item.delta_db);
+    s.threshold = median(strikeDeltas);
+    event('discrimination_completed', {comparisons: s.discrimination.length, strike_deltas_db: strikeDeltas, threshold_db: s.threshold});
     s.phase = s.ranking?.results ? 'review' : 'ranking';
   }
   await save();
