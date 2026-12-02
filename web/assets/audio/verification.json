@@ -38,5 +38,61 @@
       "acoustic_calibration_verified": false
     }
   ],
-  "level_difference_db": 19.999999554161654
+  "level_difference_db": 19.999999554161654,
+  "derived_levels": {
+    "method": "Each intermediate level is the extended 70 dB file with every 24-bit sample multiplied by 10^((level-70)/20) and rounded to the nearest integer. No other change: same duration, ramps, frequency and format. The 90 dB file remains the supplied one; it equals the 70 dB file x 10 to within 79 of ~4.2 million counts.",
+    "files": [
+      {
+        "output": "tone_target_75dbSPL_1s.wav",
+        "derived_from": "tone_target_70dbSPL_1s.wav",
+        "source_sha256": "534c527e5b1a3305a8d7224eff60fd18b6d96eaa82400dcb11e8d05b824f54d6",
+        "output_sha256": "3ba2906e829257906228b60f05c259b4422cbfddf42112b0de4930f5de65be0b",
+        "linear_gain": 1.7782794100389228,
+        "duration_s": 1.0,
+        "sample_rate_hz": 48000,
+        "channels": 1,
+        "pcm_bits": 24,
+        "frequency_hz": 1000,
+        "output_plateau_rms": 0.06300749526739316,
+        "output_peak": 0.0891256332397461,
+        "level_re_70_db": 5.000000576235328,
+        "ramps_preserved": true,
+        "acoustic_calibration_verified": false
+      },
+      {
+        "output": "tone_target_80dbSPL_1s.wav",
+        "derived_from": "tone_target_70dbSPL_1s.wav",
+        "source_sha256": "534c527e5b1a3305a8d7224eff60fd18b6d96eaa82400dcb11e8d05b824f54d6",
+        "output_sha256": "4385e8062bc96705b8ab235894e036a1c8fd10c1d87c57cedd8af807a4a3860f",
+        "linear_gain": 3.1622776601683795,
+        "duration_s": 1.0,
+        "sample_rate_hz": 48000,
+        "channels": 1,
+        "pcm_bits": 24,
+        "frequency_hz": 1000,
+        "output_plateau_rms": 0.1120449275856758,
+        "output_peak": 0.15849030017852783,
+        "level_re_70_db": 10.000000271850746,
+        "ramps_preserved": true,
+        "acoustic_calibration_verified": false
+      },
+      {
+        "output": "tone_target_85dbSPL_1s.wav",
+        "derived_from": "tone_target_70dbSPL_1s.wav",
+        "source_sha256": "534c527e5b1a3305a8d7224eff60fd18b6d96eaa82400dcb11e8d05b824f54d6",
+        "output_sha256": "78845dec957d44d8204a9e8fd6069764d9eadaa07ab1e1938f40fc013c1e321f",
+        "linear_gain": 5.623413251903491,
+        "duration_s": 1.0,
+        "sample_rate_hz": 48000,
+        "channels": 1,
+        "pcm_bits": 24,
+        "frequency_hz": 1000,
+        "output_plateau_rms": 0.19924718000198277,
+        "output_peak": 0.28184008598327637,
+        "level_re_70_db": 14.999999935181055,
+        "ramps_preserved": true,
+        "acoustic_calibration_verified": false
+      }
+    ]
+  }
 }

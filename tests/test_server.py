@@ -84,7 +84,8 @@ class SessionTests(unittest.TestCase):
         from urllib.parse import quote
         status, stimuli = self.call("/api/stimuli")
         self.assertEqual(status, 200)
-        self.assertEqual(len(stimuli["images"]), 72)
+        self.assertEqual(len(stimuli["images"]), 75)
+        self.assertEqual(sorted(stimuli["audio"]), ["70", "75", "80", "85", "90"])
         for image in stimuli["images"]:
             status, body = self.call(quote(image["path"]))
             self.assertEqual(status, 200)
@@ -98,15 +99,17 @@ class SessionTests(unittest.TestCase):
         _, session = self.call("/api/sessions", {"participant": "ASSETTEST"})
         self.assertEqual(session["protocol"]["tone_seconds"], 1.0)
         self.assertFalse(session["protocol"]["acoustic_calibration_verified"])
-        self.assertEqual(session["protocol"]["main_trials"], 72)
+        self.assertEqual(session["protocol"]["main_trials"], 75)
+        self.assertEqual(session["protocol"]["level_labels"], ["70", "75", "80", "85", "90"])
         rows = session["state"]["schedule"]
-        self.assertEqual(len({row["image_id"] for row in rows}), 72)
+        self.assertEqual(len({row["image_id"] for row in rows}), 75)
         levels = [row["level"] for row in rows]
-        self.assertTrue(all(len(set(levels[i:i+3])) > 1 for i in range(70)))
+        self.assertEqual(set(levels), {"70", "75", "80", "85", "90"})
+        self.assertTrue(all(len(set(levels[i:i+3])) > 1 for i in range(73)))
         self.assertEqual(self.call('/api/sessions/' + session['id'])[1]['state']['schedule'], rows)
 
-    def test_full_72_trial_export_and_saved_order(self):
-        _, session = self.call('/api/sessions', {'participant': 'FULL72'})
+    def test_full_75_trial_export_and_saved_order(self):
+        _, session = self.call('/api/sessions', {'participant': 'FULL75'})
         state = session['state']
         rows = state['schedule']
         state['phase'] = 'complete'
@@ -126,7 +129,7 @@ class SessionTests(unittest.TestCase):
             import csv
             path = next(n for n in archive.namelist() if n.endswith('behavior/trials.csv'))
             exported = list(csv.DictReader(io.StringIO(archive.read(path).decode('utf-8-sig'))))
-            self.assertEqual(len(exported), 72)
+            self.assertEqual(len(exported), 75)
             self.assertEqual([r['image_id'] for r in exported], [r['image_id'] for r in rows])
 
     def test_three_strike_discrimination_exported(self):

@@ -1,5 +1,5 @@
 {
-  "version": "supplied-images-1s-v1",
+  "version": "supplied-images-1s-v2-5level",
   "images": [
     {
       "image_id": "pleasant/Alcohol 8 copy",
@@ -56,6 +56,13 @@
       "filename": "Dog 18 copy.jpg",
       "path": "/assets/images/pleasant/Dog 18 copy.jpg",
       "sha256": "9561276df8e077863b66e5fed74022d746d63d63236d16590fd23e116bf2cd67"
+    },
+    {
+      "image_id": "pleasant/Dog 21",
+      "valence": "pleasant",
+      "filename": "Dog 21.jpg",
+      "path": "/assets/images/pleasant/Dog 21.jpg",
+      "sha256": "f6be5fdc9bb3bfb14cb085c708fd1c36b14121d2125114b94cd3c0884cbaf34c"
     },
     {
       "image_id": "pleasant/Dog 6 copy",
@@ -245,6 +252,13 @@
       "filename": "Office supplies 1 copy.jpg",
       "path": "/assets/images/neutral/Office supplies 1 copy.jpg",
       "sha256": "1c87636d7588bb0b9049198eed2ebe476316ee42b45277a6bd6c792ad1ba4790"
+    },
+    {
+      "image_id": "neutral/Office supplies 5",
+      "valence": "neutral",
+      "filename": "Office supplies 5.jpg",
+      "path": "/assets/images/neutral/Office supplies 5.jpg",
+      "sha256": "e9b13394c03450e5ac49d526a9db8b730051cfb3c335e4b242663f254a1b0e25"
     },
     {
       "image_id": "neutral/Paper 2 copy",
@@ -471,6 +485,13 @@
       "sha256": "882fa41de87cea733ce719af84ea7e35cfc23b0450f9f16c7cb294616a20fbfd"
     },
     {
+      "image_id": "unpleasant/Police 1",
+      "valence": "unpleasant",
+      "filename": "Police 1.jpg",
+      "path": "/assets/images/unpleasant/Police 1.jpg",
+      "sha256": "3e15dd78d5e7a1b9538f61ab995e0595822d32b769d17048f105743d439047bb"
+    },
+    {
       "image_id": "unpleasant/Snake 4 copy",
       "valence": "unpleasant",
       "filename": "Snake 4 copy.jpg",
@@ -508,6 +529,9 @@
   ],
   "audio": {
     "70": "/assets/audio/tone_target_70dbSPL_1s.wav",
+    "75": "/assets/audio/tone_target_75dbSPL_1s.wav",
+    "80": "/assets/audio/tone_target_80dbSPL_1s.wav",
+    "85": "/assets/audio/tone_target_85dbSPL_1s.wav",
     "90": "/assets/audio/tone_target_90dbSPL_1s.wav"
   },
   "tone_seconds": 1.0,

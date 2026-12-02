@@ -15,7 +15,8 @@ import wave
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
-from station_common import make_schedule, inventory, SOA_RANGE_S, ITI_RANGE_S
+from station_common import (make_schedule, inventory, SOA_RANGE_S, ITI_RANGE_S,
+                            ENGINEERING_TRIALS, MAIN_TRIALS)
 
 ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}"
 SESSION_PATTERN = r"[0-9]{8}T[0-9]{6}-[a-f0-9]{12}"
@@ -75,7 +76,7 @@ def main():
               "Windows raw EEG recording will be started before SPACE",
               "Audio output at a low comfortable volume"]
     config = {"Study ID": args.study_id, "MMBT-S port": default_port,
-              "Trial count": ["6", "72"], "Playback gain (0.01 to 1)": "0.1",
+              "Trial count": [str(ENGINEERING_TRIALS), str(MAIN_TRIALS)], "Playback gain (0.01 to 1)": "0.1",
               # PsychoPy's "default" audio setting means the FIRST device PTB lists,
               # not the macOS system output, so the device is always chosen here.
               "Audio output (wired; not Bluetooth)": [label for label, _, _ in devices],
@@ -126,9 +127,7 @@ def main():
                 "pulse_requested_seconds": 0.05, "schedule": schedule,
                 "expected_nonzero_codes": expected,
                 "codes": {"1/2/3": "image: pleasant/neutral/unpleasant",
-                          "4/5": "pleasant tone: 70/90 file label",
-                          "6/7": "neutral tone: 70/90 file label",
-                          "8/9": "unpleasant tone: 70/90 file label",
+                          "4/5/6/7/8": "tone: 70/75/80/85/90 file label (category is the preceding image code)",
                           "10": "rating prompt", "11": "rating response",
                           "12": "run start", "13": "run complete",
                           "14": "abort/error", "15": "eyes-open baseline start"},
@@ -260,7 +259,7 @@ def main():
                                          "latency_class": getattr(speaker, "latencyClass", None)}
         if speaker.name != audio_device["name"]:
             raise RuntimeError(f"PsychoPy opened '{speaker.name}', not the chosen '{audio_device['name']}'")
-        # Prime both actual PTB tracks silently before the recording start screen.
+        # Prime every actual PTB track silently before the recording start screen.
         # The first play can otherwise spend substantial time initializing audio.
         for tone in tones.values():
             tone.setVolume(0)
