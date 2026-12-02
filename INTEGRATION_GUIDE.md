@@ -4,18 +4,20 @@ Prepared November 13, 2026. Recommendation: use native PsychoPy for the timed ex
 
 ## What the supplied project materials establish
 
-The Master Docs PDF, pages 66–67, proposes pleasant/neutral/unpleasant OASIS images, hearing screening, alpha-band analysis and possible auditory ERPs. Page 71 updates the design to 24 images per category, with 12 assigned to each of the 70/90 conditions. Pages 72–74 document the working Windows EEG acquisition plus Mac PsychoPy/trigger arrangement. These are project context, not commands to carry out the meeting action items. The user's current request specifies all 72 unique images and one-second tones and governs this update.
+The Master Docs PDF, pages 66–67, proposes pleasant/neutral/unpleasant OASIS images, hearing screening, alpha-band analysis and possible auditory ERPs. Page 71 updates the design to 24 images per category, with 12 assigned to each of the 70/90 conditions. Pages 72–74 document the working Windows EEG acquisition plus Mac PsychoPy/trigger arrangement. These are project context, not commands to carry out the meeting action items. The December 1 revision expands this to 25 images per category (75 total) and five tone levels, 70/75/80/85/90, with 5 images per category at each level.
 
-Your main task is a 3 × 2 within-participant design:
+Your main task is a 3 × 5 within-participant design:
 
-| Image category | 70-labeled tone | 90-labeled tone | Total |
-|---|---:|---:|---:|
-| Pleasant | 12 | 12 | 24 |
-| Neutral | 12 | 12 | 24 |
-| Unpleasant | 12 | 12 | 24 |
-| Total | 36 | 36 | 72 |
+| Image category | 70 | 75 | 80 | 85 | 90 | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| Pleasant | 5 | 5 | 5 | 5 | 5 | 25 |
+| Neutral | 5 | 5 | 5 | 5 | 5 | 25 |
+| Unpleasant | 5 | 5 | 5 | 5 | 5 | 25 |
+| Total | 15 | 15 | 15 | 15 | 15 | 75 |
 
-Each image is presented once per session, paired with one tone. The image-to-level assignment and presentation order are randomized per session. The entire 72-trial sequence has a maximum run of two identical audio levels, including across category changes. This does not impose blocks of 24; categories are mixed. The full order and random seed are saved before the main task. The six-trial native equipment check remains available separately.
+Each image is presented once per session, paired with one tone. The image-to-level assignment and presentation order are randomized per session. The entire 75-trial sequence has a maximum run of two identical audio levels, including across category changes. This does not impose blocks of 25; categories are mixed. The full order and random seed are saved before the main task. A 15-trial native equipment check (each category × level once) remains available separately.
+
+The 75/80/85 WAVs are the extended 70 dB file scaled by +5/+10/+15 dB; see `derived_levels` in `web/assets/audio/verification.json`.
 
 For the current browser prototype, the image is rendered, the sound is scheduled one second later, and the WAV lasts one second. The image remains visible for the loudness rating. Response time and the participant's delay before starting the next trial remain variable. A fixed image-to-tone interval does not imply a fixed total trial duration. The native pilot retains its existing fixation, baseline and rating phases, with the same new audio-order constraint.
 
@@ -75,7 +77,7 @@ Sources: [Wearable Sensing LSL setup](https://support.wearablesensing.com/exampl
 4. Send a short test sequence through the existing native hardware task. Inspect which outlet/channel carries the recorded Trigger signal. Some configurations may publish auxiliary/trigger information separately. Preserve and select those streams too. Finding an EEG stream alone does not prove that hardware events are present.
 5. If using the new optional native marker output, install `pylsl`/`liblsl` in the Python environment used by PsychoPy, check **Publish LSL task markers**, and leave the task at its SPACE screen. Its `NeuroNerds-Task` outlet uses the run ID as its source ID. The checkbox defaults off so existing serial-only use remains possible.
 6. In LabRecorder, select the headset EEG stream, every required auxiliary/trigger stream, and the task-marker stream. Start recording before pressing SPACE in PsychoPy. Use the same run/session identifier for the recording and behavioral files; retain a few seconds before and after the task.
-7. Stop and finalize recording after the task. Reopen the XDF with a suitable reader such as `pyxdf`, verify stream/channel identity and units, check sample continuity and compare saved hardware marker counts/order with the task log. For a complete native 72-trial run, the current pilot expects 291 nonzero hardware pulses: run start, baseline, four per trial, then run complete. Aborts have a different ending. Use that run's saved expected sequence as the reference.
+7. Stop and finalize recording after the task. Reopen the XDF with a suitable reader such as `pyxdf`, verify stream/channel identity and units, check sample continuity and compare saved hardware marker counts/order with the task log. For a complete native 72-trial run, the current pilot expects 303 nonzero hardware pulses: run start, baseline, four per trial, then run complete. Aborts have a different ending. Use that run's saved expected sequence as the reference.
 
 The diagnostic preserves raw outlet-clock timestamps and does not align streams. LabRecorder saves clock-offset information in XDF; XDF importers use this to synchronize streams. Do not compare `performance.now()`, `time.time()`, PsychoPy/PTB times and LSL timestamps as though they were one clock. LSL clock synchronization does not automatically remove headset buffering, display lag or speaker latency.
 
@@ -91,7 +93,7 @@ Sources: [motor-imagery task](https://github.com/Neurotech-BCI/ErrP/blob/main/ps
 
 ## Hardware event codes and timing
 
-The DSI-7 accepts four trigger bits, codes 0–15; reserve zero for reset. The existing native pilot uses 1–3 for image category, 4–9 for the six category/level sound conditions, 10 for rating prompt, 11 for response, 12 for run start, 13 for completion, 14 for abort/error, and 15 for baseline. Exact image, trial ID and rating remain in the richer task log and optional JSON LSL markers.
+The DSI-7 accepts four trigger bits, codes 0–15; reserve zero for reset. The existing native pilot uses 1–3 for image category, 4–8 for the five tone levels (70/75/80/85/90; the category is the image code sent just before it, since 15 category × level codes do not fit in four bits), 9 unused, 10 for rating prompt, 11 for response, 12 for run start, 13 for completion, 14 for abort/error, and 15 for baseline. Exact image, trial ID and rating remain in the richer task log and optional JSON LSL markers.
 
 Keep the MMBT-S in the verified Simple/S mode with explicit resets; the current pilot requests 50-ms pulses. Pulse/P mode automatically resets at 8 ms. The mode and pulse route must be verified in acquired data. A successful USB serial write confirms only the write, not that the EEG recorder captured the pulse. Optional task LSL timestamps label software trigger requests, not measured acoustic onsets.
 
@@ -109,12 +111,12 @@ This lets the website be the single session dashboard while stimuli appear in a 
 
 ## Decisions needed before participant data collection
 
-- Calibrate the final output chain at the listening position. WAV names and digital amplitude do not establish 70/90 dB SPL. The supplied files differ by about 20 dB digitally; the prototype's common gain of 0.1 applies another 20 dB attenuation to both. Keep output device, OS volume and speaker/headphone settings fixed after calibration.
+- Calibrate the final output chain at the listening position. WAV names and digital amplitude do not establish 70–90 dB SPL. The five files differ digitally by 5 dB steps (20 dB from 70 to 90); the prototype's common gain of 0.1 applies another 20 dB attenuation to all of them. Keep output device, OS volume and speaker/headphone settings fixed after calibration.
 - Replace the illustrative questionnaire and short staircase with the team's chosen instrument, threshold estimator and review criteria. The current three-strike staircase cannot establish a validated hearing/discrimination threshold or participant eligibility. For the final auditory threshold procedure, use the same calibrated output chain as the main task; a native PsychoPy version would keep the auditory timing and playback path consistent.
 - Finalize image exposure, fixation, rating scale, breaks and screening timing. The current one-second image lead is a prototype timing choice, not proof of emotion induction.
 - Distinguish picture valence from an individual's actual emotional state. Arousal values above a cutoff are not necessarily matched across categories; consider a manipulation check and review the category distributions before attributing an effect specifically to emotion.
-- Counterbalance image-to-sound assignments across participants if needed to separate image-specific effects from level. Within a participant, compare categories at the same audio level, then examine the category-by-level interaction. Twelve trials per cell is the planned count before any EEG artifact rejection, not a guarantee of sufficient usable ERP data.
+- Counterbalance image-to-sound assignments across participants if needed to separate image-specific effects from level. Within a participant, compare categories at the same audio level, then examine the category-by-level interaction. Five trials per cell is the planned count before any EEG artifact rejection, not a guarantee of sufficient usable ERP data.
 
 ## Verification limits
 
-This update checks asset identity, audio duration/edge preservation, schedule constraints over 200 seeds, server save/export behavior, and browser screening/playback/pause/resume behavior. The tests also exercise a complete 72-rating export with synthetic responses. No headset, MMBT-S, dsi2lsl or LabRecorder hardware session was run in this review. The optional LSL publisher and diagnostic require an actual outlet/recorder test. Earlier pilot results in the workspace are historical records and do not validate this revision's LSL path.
+This update checks asset identity, audio duration/edge preservation, schedule constraints over 200 seeds, server save/export behavior, and browser screening/playback/pause/resume behavior. The tests also exercise a complete 75-rating export with synthetic responses. No headset, MMBT-S, dsi2lsl or LabRecorder hardware session was run in this review. The optional LSL publisher and diagnostic require an actual outlet/recorder test. Earlier pilot results in the workspace are historical records and do not validate this revision's LSL path.

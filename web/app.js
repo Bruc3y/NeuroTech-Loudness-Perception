@@ -29,8 +29,8 @@ const median = values => {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 // The letter-to-level mapping is shuffled per session (state.ranking.assignment). All five
-// play the 70 dB WAV; the supplied 90 dB WAV is exactly that file at +20 dB, so the 70 and
-// 90 levels match main-task playback at gain 0.1.
+// play the 70 dB WAV; the 75-90 dB WAVs are that file at +5 to +20 dB, so every level
+// matches main-task playback at gain 0.1.
 const RANKING_LABELS = ['A', 'B', 'C', 'D', 'E'];
 const RANKING_LEVELS = [70, 75, 80, 85, 90];
 const rankingOptions = () => RANKING_LABELS.map(label => ({label, level_db: state().ranking.assignment[label]}));
@@ -189,7 +189,7 @@ function fileTone(trial, start = audio.currentTime + 0.06) {
 function gallery() {
   const dialog = document.createElement('dialog');
   dialog.style.maxWidth = '1000px';
-  dialog.innerHTML = `<div class="dialog-heading"><h2>Supplied image set · 72 images</h2><button class="close-button" aria-label="Close">×</button></div><p>24 images per category. The unpleasant category includes disturbing scenes.</p><label>Category <select id="gallery-category"><option value="pleasant">Pleasant</option><option value="neutral">Neutral</option><option value="unpleasant">Unpleasant</option></select></label><div id="gallery-images" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px"></div>`;
+  dialog.innerHTML = `<div class="dialog-heading"><h2>Supplied image set · ${stimuli.images.length} images</h2><button class="close-button" aria-label="Close">×</button></div><p>${stimuli.images.length / 3} images per category. The unpleasant category includes disturbing scenes.</p><label>Category <select id="gallery-category"><option value="pleasant">Pleasant</option><option value="neutral">Neutral</option><option value="unpleasant">Unpleasant</option></select></label><div id="gallery-images" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px"></div>`;
   document.body.append(dialog);
   const update = () => { dialog.querySelector('#gallery-images').innerHTML = stimuli.images.filter(item=>item.valence===dialog.querySelector('select').value).map(item=>`<figure style="margin:0"><img loading="lazy" src="${escape(encodeURI(item.path))}" alt="${escape(item.filename)}" style="width:100%;height:110px;object-fit:contain"><figcaption class="small">${escape(item.filename)}</figcaption></figure>`).join(''); };
   dialog.querySelector('select').onchange = update;
@@ -277,7 +277,7 @@ const PROTOCOL = [
   ['Sound Discrimination', 'Adaptive two-interval loudness comparison', 'Ends at 3 errors'],
   ['Loudness Ranking', 'Order five levels, quietest to loudest', '70–90 dB'],
   ['Researcher Review', 'Screening results and PsychoPy launch', 'Review'],
-  ['PsychoPy Task', 'Image and tone trials with Trigger Hub markers', '72 trials'],
+  ['PsychoPy Task', 'Image and tone trials with Trigger Hub markers', '75 trials'],
 ];
 
 function home() {
@@ -418,7 +418,7 @@ function renderPage() {
       <section class="panel task-panel"><div class="panel-top"><span>Trial <b class="mono">${pad(s.ratings.length+1)} / ${s.schedule.length}</b></span><span>Browser simulation</span></div><div class="progress-track"><span style="width:${s.ratings.length/s.schedule.length*100}%"></span></div>
       ${busy || readyForAnswer ? `<div class="stimulus-frame">${artwork(trial)}</div>` : '<div class="trial-ready"><div class="fixation">+</div><h2>Ready for the next trial</h2><p>The image appears first. A tone follows one to two seconds later.</p></div>'}
       ${readyForAnswer ? `<form id="rating-form"><fieldset class="rating-field"><legend>How loud did the tone feel?</legend><div class="rating-options">${[1,2,3,4,5,6,7].map(value=>`<label><input type="radio" name="rating" value="${value}" required><span>${value}</span></label>`).join('')}</div><div class="scale-labels"><span>Very quiet</span><span>Very loud</span></div></fieldset><div class="center"><button class="button primary" type="submit">${s.ratings.length===s.schedule.length-1?'Finish session':'Save rating & continue'}<span>→</span></button></div></form>` : `<div class="center">${primary(busy?'Playing trial…':'Begin trial', 'main-play', busy?'disabled':'')}</div>`}
-      <p class="task-footnote">Browser simulation · no triggers · supplied 70/90-labeled WAVs · playback gain 0.1 · uncalibrated</p></section>${s.ratings.length === 0 && !busy && !readyForAnswer ? taskPanel() : ''}`);
+      <p class="task-footnote">Browser simulation · no triggers · 70–90 dB-labeled WAVs · playback gain 0.1 · uncalibrated</p></section>${s.ratings.length === 0 && !busy && !readyForAnswer ? taskPanel() : ''}`);
   }
   if (['complete','aborted'].includes(s.phase)) shell(s.phase==='complete'?'Session Complete':'Session Ended Early', 'Responses and the event log are saved on this computer.', `
     <section class="panel summary-panel"><span class="completion-mark ${s.phase}">${s.phase==='complete'?ICON.check:ICON.pause}</span><p class="section-label">${s.phase==='complete'?'Complete':'Partial session'}</p><h2 class="mono">${escape(session.participant)}</h2><div class="summary-metrics"><div><strong>${s.discrimination.length}</strong><span>comparisons saved</span></div><div><strong>${s.psychopy_run ? s.psychopy_run.trials_done : s.ratings.length}</strong><span>ratings saved${s.psychopy_run ? ' (PsychoPy)' : ''}</span></div><div><strong>${s.psychopy_run ? 'Linked' : '0'}</strong><span>${s.psychopy_run ? 'PsychoPy run · verify EEG file' : 'EEG samples acquired'}</span></div></div>${s.psychopy_run ? `<p class="small storage-path">PsychoPy run ${escape(s.psychopy_run.run_id)} → ${escape(s.psychopy_run.folder)}</p>` : ''}<div class="inline-note">Simulation record. This session contains demo responses and browser event times. The image set and screening estimate require study validation.</div><div class="summary-actions"><a class="button primary" href="/api/sessions/${session.id}/export">Download session ZIP <span>↓</span></a>${button('New participant', 'home')}</div><p class="small storage-path">${escape(station.data_directory)} / sub-${escape(session.participant)} / ses-${escape(session.id)}</p></section>`);
