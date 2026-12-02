@@ -55,7 +55,7 @@ const FULL = 1080;   // full-width card: 1120 content - 2 × 20 padding
 const HALF = 512;    // half-width card: (1120 - 16 gap) / 2 - 2 × 20 padding
 const fmt = (v, digits = 1) => (v === null || v === undefined || Number.isNaN(v) ? "-": Number(v).toFixed(digits));
 const toneVar = (i) => `--tone-${Math.min(i+1, 6)}`;
-const toneName = (t) => t === "all_tones" ? "All tone levels" : String(t).replace(/^tone_(\d+)$/, "Tone $1");   // "tone_3" -> "Tone 3"
+const toneName = (t) => t === "all_tones" ? "All tone levels" : String(t).replace(/^(\d+)dB$/, "$1 dB");   // "70dB" -> "70 dB"
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // A scale turns a data value into a pixel position
