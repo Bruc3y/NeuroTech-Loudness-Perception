@@ -56,13 +56,17 @@ xa = raw.get_data(picks=chans)[:, i0:i1] * 1e6
 figs = []
 
 
-def mark_events(ax, lo, hi):
+def mark_events(ax, lo, hi, label=False):
+    """Line at every trigger; with label=True, its code and name above the axes ("7 · 85dB")."""
     names = {v: k for k, v in getattr(cfg, "ALL_EVENT_CODES", cfg.EVENT_ID).items()}
     for s, _, c in events:
         ts = (s - raw.first_samp) / sf
         if lo <= ts <= hi:
             is_tone = c in cfg.EVENT_ID.values()
             ax.axvline(ts, color=INK if is_tone else MUTED, lw=0.8, ls="-" if is_tone else ":", alpha=0.6)
+            if label:
+                ax.text(ts, 1.02, f"{c} · {names.get(int(c), c)}", transform=ax.get_xaxis_transform(),
+                        ha="center", va="bottom", fontsize=8, color=INK if is_tone else MUTED)
 
 
 # ---- Figure 1: 10 s of every channel, before vs after
@@ -72,10 +76,10 @@ for ax, ch, b, a in zip(axes, chans, xb, xa):
     ax.plot(t, a, color=AFTER, lw=1.2, label="After 0.1-30 Hz + 60 Hz notch")
     ax.set_ylabel(ch, rotation=0, ha="right", va="center", color=INK, fontweight="bold")
     ax.grid(axis="y", color=GRID, lw=0.6)
-    mark_events(ax, t[0], t[-1])
-axes[0].legend(loc="lower left", bbox_to_anchor=(0, 1.02), ncol=2)
-axes[0].set_title(f"Same 10 seconds, before and after filtering (µV). Solid lines = tones, dotted = other events",
-                  pad=26)
+    mark_events(ax, t[0], t[-1], label=ax is axes[0])
+axes[0].legend(loc="lower left", bbox_to_anchor=(0, 1.22), ncol=2)
+axes[0].set_title(f"Same 10 seconds, before and after filtering (µV). Solid lines = tones, dotted = other events; "
+                  "labels = trigger code · name", pad=44)
 axes[-1].set_xlabel("Time (s)")
 fig.tight_layout()
 figs.append((fig, "1. Ten seconds of every channel",

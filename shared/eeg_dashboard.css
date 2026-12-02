@@ -395,10 +395,25 @@
   stroke-dasharray:2 3;
   opacity:.35;
 }
+.dash .chart .event-line.picture {
+  stroke-dasharray:5 3;
+  opacity:.4;
+}
 .dash .chart .crosshair {
   stroke:var(--ink);
   stroke-width:1;
   opacity:.35;
+}
+/* Hovering a trigger: the crosshair snaps to it, in the trigger's colour, joining EEG and code */
+.dash .chart .crosshair.snapped {
+  stroke-width:1.5;
+  opacity:.9;
+}
+.dash .chart .crosshair.snapped.tone {
+  stroke:var(--c-mean);
+}
+.dash .chart .crosshair.snapped.other {
+  stroke:var(--c-before);
 }
 .dash .chart .series {
   fill:none;
