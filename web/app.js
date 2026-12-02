@@ -45,6 +45,10 @@ let saveFailure = false;
 const oscillators = new Set();
 let taskPoll = null;
 let taskInfo = null;
+// Which sidebar menu item is showing: 'session' (the study flow) or 'dashboard' (EEG results).
+// The address bar holds it: #dashboard, #dashboard/overview, #dashboard/p/<recording>; anything else is the session.
+const viewFromHash = () => /^#dashboard(\/|$)/.test(location.hash) ? 'dashboard' : 'session';
+let view = viewFromHash();
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const state = () => session.state;
 const button = (label, action, extra = '') => `<button class="button" data-action="${action}" ${extra}>${label}</button>`;
@@ -229,10 +233,19 @@ const SCREENING_QUESTIONS = [
   {key:'medical_consultation', label:'Have you received medical consultation for any of the above conditions?'}
 ];
 
-// eyebrow is used only on the home page; session pages show their step number instead.
-function shell(title, description, content, eyebrow = '') {
+// Session progress at the top of the sidebar; shown on both views.
+function renderSteps() {
   const index = session ? (state().phase === 'aborted' ? steps.length - 1 : phaseOrder.indexOf(stepPhase(state().phase)) + 1) : 0;
   document.querySelector('#step-list').innerHTML = steps.map((name, i) => `<div class="step ${i === index ? 'current' : ''} ${i < index ? 'done' : ''}"${i === index ? ' aria-current="step"' : ''}><span>${i < index ? ICON.check : pad(i + 1)}</span><div>${name}</div></div>`).join('');
+  document.querySelectorAll('.view-nav a').forEach(link => {
+    if (link.dataset.view === view) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  });
+  return index;
+}
+
+// eyebrow is used only on the home page; session pages show their step number instead.
+function shell(title, description, content, eyebrow = '') {
+  const index = renderSteps();
   document.querySelector('#breadcrumb').innerHTML = `Study station <span>/</span> ${session ? `<b class="mono">${escape(session.participant)}</b>` : 'New session'}`;
   const controls = session ? `<div class="session-controls"><span class="save-status ${saveFailure ? 'failed' : ''}"><i></i>${saveFailure ? 'Save needs attention' : 'Checkpoints saved locally'}</span>${button('Session details', 'details')}${!['complete', 'aborted'].includes(state().phase) ? button('Pause', 'pause') : ''}</div>` : '';
   const label = session ? `Step ${pad(index + 1)} / ${pad(steps.length)}` : eyebrow;
@@ -261,8 +274,77 @@ function home() {
 }
 
 function render() {
+  // The dashboard is drawn once when it opens (showDashboard); session updates only refresh the progress list.
+  if (view === 'dashboard') return renderSteps();
   try { renderPage(); } finally { watchTask(); }
 }
+
+// Loads a classic script; rejects if the server has no such file.
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const element = document.createElement('script');
+    element.src = src;
+    element.onload = () => resolve(element);
+    element.onerror = () => { element.remove(); reject(new Error(`Could not load ${src}`)); };
+    document.head.append(element);
+  });
+}
+
+// EEG results from preprocessing/: make_dashboard.py writes preprocessing/dashboard/data.js
+// (window.EEG_DATA) and the server serves it at /dashboard/data.js. Re-read on every visit,
+// so re-running make_dashboard.py only needs the Dashboard menu item clicked again.
+let dashboardRequest = 0;
+async function showDashboard() {
+  const ticket = ++dashboardRequest;
+  renderSteps();
+  document.querySelector('#breadcrumb').innerHTML = 'Study station <span>/</span> EEG dashboard';
+  main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">EEG results</p><h1>EEG Dashboard</h1><p class="intro" id="dash-meta">Loading preprocessing results…</p></div></div>
+    <div class="dash in-station" id="dash-root"><nav class="tabs" id="dash-tabs" aria-label="Dashboard pages"></nav><div id="dash-page"></div><div class="tooltip" id="dash-tooltip" role="status" hidden></div></div>`;
+  try {
+    if (!window.EEGDashboard) await loadScript('/dashboard/app.js');
+    document.querySelector('script[data-eeg-data]')?.remove();
+    delete window.EEG_DATA;
+    const data = await loadScript(`/dashboard/data.js?t=${Date.now()}`);
+    data.dataset.eegData = '';
+  } catch (error) {
+    if (ticket !== dashboardRequest || view !== 'dashboard') return;
+    document.querySelector('#dash-meta').textContent = 'No preprocessing results yet.';
+    document.querySelector('#dash-root').innerHTML = `<section class="panel dash-empty"><h2>The dashboard has no data to show.</h2>
+      <p>The station reads <code>preprocessing/dashboard/data.js</code>, which isn’t there yet. In the <code>preprocessing</code> folder, run <code>python pipeline.py</code>, then <code>python make_dashboard.py</code>, then open Dashboard again.</p></section>`;
+    return;
+  }
+  if (ticket !== dashboardRequest || view !== 'dashboard') return;
+  window.EEGDashboard.mount({
+    root: document.querySelector('#dash-root'), page: document.querySelector('#dash-page'),
+    tabs: document.querySelector('#dash-tabs'), meta: document.querySelector('#dash-meta'),
+    tooltip: document.querySelector('#dash-tooltip'), prefix: 'dashboard/',
+  });
+}
+
+function showView() {
+  if (view === 'dashboard') return showDashboard();
+  render();
+}
+
+// Menu links and dashboard tabs change the hash. Leaving the session mid-trial would drop the
+// playing audio or the pending answer, so that is refused until the trial is answered.
+let lastHash = location.hash;
+window.addEventListener('hashchange', () => {
+  const next = viewFromHash();
+  if (next === 'dashboard' && view === 'session' && (busy || readyForAnswer)) {
+    history.replaceState(null, '', lastHash || location.pathname);
+    return notify('Finish the current trial before opening the dashboard.');
+  }
+  lastHash = location.hash;
+  if (next === view) {
+    if (view === 'dashboard') { window.EEGDashboard?.route(); window.scrollTo(0, 0); }
+    return;
+  }
+  view = next;
+  window.EEGDashboard?.hideTooltip();
+  window.scrollTo(0, 0);
+  showView();
+});
 
 function renderPage() {
   if (!session) return home();
@@ -674,6 +756,7 @@ async function boot() {
     const previous=sessionStorage.getItem('neuronerds-session');
     if (previous) await enterSession(await request(`/api/sessions/${previous}`));
     else render();
+    if (view === 'dashboard') await showDashboard();
   } catch(error) {
     main.innerHTML='<div class="panel"><h1>The local station needs attention.</h1><p>Keep the server terminal open, then reload this page.</p><button class="button" onclick="location.reload()">Reload station</button></div>';
     notify(error.message);

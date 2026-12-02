@@ -105,6 +105,29 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(all(len(set(levels[i:i+3])) > 1 for i in range(70)))
         self.assertEqual(self.call('/api/sessions/' + session['id'])[1]['state']['schedule'], rows)
 
+    def test_dashboard_files_served_from_preprocessing(self):
+        original = station.DASHBOARD
+        with tempfile.TemporaryDirectory() as folder:
+            station.DASHBOARD = Path(folder)
+            try:
+                (station.DASHBOARD / "app.js").write_text("window.EEGDashboard = {};")
+                (station.DASHBOARD / "style.css").write_text(".dash {}")
+                status, body = self.call("/dashboard/app.js")
+                self.assertEqual((status, body), (200, b"window.EEGDashboard = {};"))
+                self.assertEqual(self.call("/dashboard/style.css")[0], 200)
+                # data.js is written by make_dashboard.py; before that the route says so.
+                status, body = self.call("/dashboard/data.js?t=1")
+                self.assertEqual(status, 404)
+                self.assertIn("make_dashboard.py", body["error"])
+                (station.DASHBOARD / "data.js").write_text("window.EEG_DATA = {};")
+                self.assertEqual(self.call("/dashboard/data.js?t=2"), (200, b"window.EEG_DATA = {};"))
+                # Shared colour/font tokens, also linked by the standalone dashboard.
+                self.assertEqual(self.call("/tokens.css")[0], 200)
+                for route in ("/dashboard/index.html", "/dashboard/DESIGN.md", "/dashboard/../server.py", "/dashboard/"):
+                    self.assertEqual(self.call(route)[0], 404)
+            finally:
+                station.DASHBOARD = original
+
     def test_full_72_trial_export_and_saved_order(self):
         _, session = self.call('/api/sessions', {'participant': 'FULL72'})
         state = session['state']

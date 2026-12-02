@@ -6,9 +6,11 @@
     <title>Loudness Perception ・ EEG Dashboard
     </title>
 
+    <!-- Shared colours and fonts: the same file the study station uses. -->
+    <link rel="stylesheet" href="../../web/tokens.css">
     <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="dash dash-standalone">
     <header class="site-header">
         <div class="wrap">
             <p class="eyebrow">Neurotech ・ Loudness Perception</p>
@@ -20,7 +22,7 @@
 
     <main class="wrap" id="page"></main>
 
-    <div class="tooltip" id="tooltip" role="status"hidden></div>
+    <div class="tooltip" id="tooltip" role="status" hidden></div>
 
     <footer class="wrap site-footer">
         Build from <code>data.js</code>, written by <code>make_dashboard.py</code>. Change the look in <code>style.css</code>.
