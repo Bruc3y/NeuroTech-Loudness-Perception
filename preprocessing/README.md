@@ -14,7 +14,7 @@ preprocessing/
 ├── requirements.txt        # the exact packages everyone installs
 ├── README.md               # this file
 ├── data/
-│   └── raw/                # the .edf recordings (DATA_DIR); never committed
+│   └── raw/                # the .edf recordings (DATA_DIR), named sub-<ID>_ses-<NN>_run-<NN>_raw.edf; never committed
 ├── output/                 # created automatically, never committed
 │   ├── run_summary.csv     #   one row per recording: OK / FAILED, bad channels, epochs kept
 │   ├── dashboard_data/     #   one <recording>.json each, for the dashboard
@@ -185,7 +185,7 @@ pip install -r requirements.txt
 | `DATA_DIR` | The folder holding the `.edf` files. With the layout above: `ROOT / "data" / "raw"` (`ROOT` = this folder). Point it at the folder, not a file. |
 | `STIM_CHANNEL`, `NON_EEG`, `EAR_REF_CHANNEL` | `"Trigger"`, `["Event"]`, `"LE"` for our DSI-7 files |
 | `EVENT_ID` / `ALL_EVENT_CODES` | Trigger codes from the PsychoPy experiment (only the tones go in `EVENT_ID`) |
-| `BAD_CHANNELS` | Channels to drop by hand, **per recording**: `{"all": [], "LP_PsychoPy-Test_002_raw": ["P4"]}` (file name without `.edf`) |
+| `BAD_CHANNELS` | Channels to drop by hand, **per recording**: `{"all": [], "sub-P001_ses-01_run-01_raw": ["P4"]}` (file name without `.edf`) |
 | `TONE_GROUPS` | Which tones count as "quieter" and "louder", in the real quiet → loud order |
 
 > **Loudness conditions (final design):** five levels, one trigger code each: 4 = 70 dB, 5 = 75, 6 = 80, 7 = 85, 8 = 90 (`EVENT_ID` / `LOUDNESS_LEVELS`). Picture category is marked by the image codes 1/2/3.

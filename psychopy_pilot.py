@@ -18,21 +18,46 @@ sys.path.insert(0, str(ROOT))
 from station_common import (make_schedule, inventory, SOA_RANGE_S, ITI_RANGE_S,
                             ENGINEERING_TRIALS, MAIN_TRIALS)
 
-ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}"
-SESSION_PATTERN = r"[0-9]{8}T[0-9]{6}-[a-f0-9]{12}"
+# File naming (see README "File naming"): recordings/sub-<participant>_ses-<NN>_run-<NN>/.
+# Keep ID_PATTERN and SESSION_PATTERN in step with PARTICIPANT_PATTERN and SESSION_ID_PATTERN in server.py.
+ID_PATTERN = r"[A-Za-z0-9]{1,32}"
+SESSION_PATTERN = r"sub-(" + ID_PATTERN + r")_ses-([0-9]{2,3})"
+ID_HELP = "use 1-32 letters and numbers only (no spaces, underscores or hyphens), e.g. P001."
 
 
 def parse_args(argv=None):
     """Optional prefill from the website launcher. Coder/Runner runs pass none."""
     parser = argparse.ArgumentParser(description="NeuroNerds native PsychoPy task")
     parser.add_argument("--study-id", default="SELFTEST")
+    parser.add_argument("--session", default=None, help="session number; defaults to the web session's, else 1")
     parser.add_argument("--web-session-id", default=None)
     args, _ = parser.parse_known_args(argv)
     if not re.fullmatch(ID_PATTERN, args.study_id):
-        raise ValueError("--study-id: use letters, numbers, underscores or hyphens.")
-    if args.web_session_id is not None and not re.fullmatch(SESSION_PATTERN, args.web_session_id):
-        raise ValueError("--web-session-id is not a station session identifier.")
+        raise ValueError("--study-id: " + ID_HELP)
+    match = None
+    if args.web_session_id is not None:
+        match = re.fullmatch(SESSION_PATTERN, args.web_session_id)
+        if not match:
+            raise ValueError("--web-session-id is not a station session identifier (sub-<ID>_ses-<NN>).")
+    if args.session is None:
+        args.session = match.group(2) if match else "01"
+    args.session = session_label(args.session)
     return args
+
+
+def session_label(value):
+    """'1', '01' or '001' -> '01' (two digits, three from session 100 on)."""
+    if not re.fullmatch(r"[0-9]{1,3}", str(value).strip()) or int(value) < 1:
+        raise ValueError("Session: enter a session number from 1 to 999.")
+    return "{:02d}".format(int(value))
+
+
+def next_run_id(recordings, participant, session):
+    """sub-<participant>_ses-<NN>_run-<NN>, one higher than the runs already saved for this session."""
+    prefix = f"sub-{participant}_ses-{session}_run-"
+    numbers = [int(item.name[len(prefix):]) for item in recordings.glob(prefix + "*")
+               if re.fullmatch(re.escape(prefix) + r"[0-9]{2,3}", item.name)]
+    return prefix + "{:02d}".format(max(numbers, default=0) + 1)
 
 
 def output_devices():
@@ -75,7 +100,7 @@ def main():
     checks = ["MMBT-S in S mode and trigger cable connected",
               "Windows raw EEG recording will be started before SPACE",
               "Audio output at a low comfortable volume"]
-    config = {"Study ID": args.study_id, "MMBT-S port": default_port,
+    config = {"Study ID": args.study_id, "Session number": args.session, "MMBT-S port": default_port,
               "Trial count": [str(ENGINEERING_TRIALS), str(MAIN_TRIALS)], "Playback gain (0.01 to 1)": "0.1",
               # PsychoPy's "default" audio setting means the FIRST device PTB lists,
               # not the macOS system output, so the device is always chosen here.
@@ -94,7 +119,8 @@ def main():
     from psychopy import sound
     participant = config["Study ID"].strip()
     if not re.fullmatch(ID_PATTERN, participant):
-        raise ValueError("Study ID: use letters, numbers, underscores or hyphens.")
+        raise ValueError("Study ID: " + ID_HELP)
+    session = session_label(config["Session number"])
     port_name = config["MMBT-S port"].strip()
     if not (port_name.startswith("/dev/cu.") or re.fullmatch(r"COM[0-9]+", port_name)):
         raise ValueError("Enter the identified MMBT-S serial port.")
@@ -104,14 +130,17 @@ def main():
     gain = float(config["Playback gain (0.01 to 1)"])
     if not 0.01 <= gain <= 1.0:
         raise ValueError("Playback gain must be between 0.01 and 1.")
-    run_id = participant + "_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    folder = ROOT / "recordings" / run_id
-    folder.mkdir(parents=True, exist_ok=False)
+    recordings = ROOT / "recordings"
+    recordings.mkdir(exist_ok=True)
+    run_id = next_run_id(recordings, participant, session)
+    folder = recordings / run_id
+    folder.mkdir(exist_ok=False)
     seed = int(datetime.now().timestamp() * 1000000)
     schedule = make_schedule(int(config["Trial count"]), seed)
     expected = [12, 15] + [code for row in schedule for code in
                             (row["image_code"], row["tone_code"], 10, 11)] + [13]
-    metadata = {"run_id": run_id, "purpose": "worn_equipment_pilot", "seed": seed,
+    metadata = {"run_id": run_id, "participant": participant, "session": session,
+                "run": run_id.rsplit("-", 1)[1], "purpose": "worn_equipment_pilot", "seed": seed,
                 "web_session_id": args.web_session_id,
                 "audio_device_requested": audio_device,
                 "fullscreen": bool(config["Full screen (required for data collection)"]),
@@ -300,7 +329,7 @@ def main():
             win.clearBuffer()
 
         text.text = (f"Run: {run_id}\n\nOn WINDOWS: start raw EEG + Trigger recording.\n"
-                     "Use this run name; leave 5 seconds before SPACE.\n\n"
+                     "Save it under exactly this run name; leave 5 seconds before SPACE.\n\n"
                      "First: 30 seconds looking quietly at +.\n"
                      f"Then: {len(schedule)} image + one-second tone trials.\n"
                      f"Audio: {audio_device['name']}\n"

@@ -47,7 +47,18 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(status, 201)
         _, second = self.call("/api/sessions", {"participant": "DEMO01"})
         self.assertNotEqual(first["id"], second["id"])
-        self.assertEqual(self.call("/api/sessions", {"participant": "../escape"})[0], 400)
+        # Standard names: sub-<participant>_ses-<NN>, numbered in order per participant.
+        self.assertEqual((first["id"], first["session"]), ("sub-DEMO01_ses-01", "01"))
+        self.assertEqual(second["id"], "sub-DEMO01_ses-02")
+        self.assertEqual(self.call("/api/sessions", {"participant": "OTHER"})[1]["id"], "sub-OTHER_ses-01")
+        self.assertTrue((Path(self.directory.name) / "sub-DEMO01" / "ses-02" / "session.json").is_file())
+        self.assertEqual(self.call("/api/sessions/sub-DEMO01_ses-02")[1]["id"], "sub-DEMO01_ses-02")
+        self.assertEqual(self.call("/api/sessions/sub-DEMO01_ses-09")[0], 404)
+        with urllib.request.urlopen(self.url + "/api/sessions/sub-DEMO01_ses-01/export") as response:
+            self.assertIn('filename="sub-DEMO01_ses-01.zip"', response.headers.get("Content-Disposition"))
+        # "_" and "-" separate the parts of a name, so they are not allowed inside a participant ID.
+        for bad in ("../escape", "P_001", "P-001", "has space"):
+            self.assertEqual(self.call("/api/sessions", {"participant": bad})[0], 400, bad)
         self.assertEqual(self.call("/api/sessions", {"participant": None})[0], 400)
         self.assertEqual(self.call("/api/sessions", ["DEMO"])[0], 400)
         self.assertEqual(self.call("/data/anything")[0], 404)
@@ -390,6 +401,7 @@ class LauncherTests(SessionTests):
         run = done["runs"][0]
         self.assertEqual((run["status"], run["trials_done"], run["trials_total"], run["audio_device"]),
                          ("completed", 2, 6, "Test Speaker"))
+        self.assertEqual(Path(done["launcher"]["log"]).name, "sub-EEG01_ses-01_launch-01.log")
         log = Path(done["launcher"]["log"]).read_text()
         self.assertIn("--web-session-id", log)
         self.assertIn(session["id"], log)
