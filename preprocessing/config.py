@@ -5,7 +5,14 @@ from pathlib import Path
 #Folder path settings
 ROOT = Path(__file__).resolve().parent #points to the peprocessing/ folder
 DATA_DIR = ROOT / "data" / "raw" #where .edf files live, named sub-<ID>_ses-<NN>_run-<NN>_raw.edf (README "File naming")
-OUT_DIR = ROOT / "output" #where to save processed files and reports 
+OUT_DIR = ROOT / "output" #where to save processed files and reports
+
+#Recordings left out of the analysis and the dashboard, by file name without .edf. pipeline.py skips them
+#even if they are still in DATA_DIR and deletes their old results from OUT_DIR, on every machine.
+EXCLUDED_RECORDINGS = [
+    "mvp_bruce-12_2_26_raw",
+    "mvp_bruce_12_1_26_raw",
+]
 
 #Channels 
 STIM_CHANNEL = "Trigger" #trigger channel name: check raw.ch_names
