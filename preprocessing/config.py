@@ -44,6 +44,9 @@ ALL_EVENT_CODES = {"pleasant": 1, "neutral": 2, "unpleasant": 3, "70dB": 4, "75d
 
 #Old-design recordings are kept in data/old_design/ (outside DATA_DIR), e.g. LP_PsychoPy-Test_002_raw.
 EVENT_ID = {"70dB": 4, "75dB": 5, "80dB": 6, "85dB": 7, "90dB": 8} #only the tones are used for ERP analysis
+#Picture category (the independent variable): the image code sent just before each tone, in the same trial.
+#Each tone epoch is labelled with it (epochs.metadata["category"]).
+CATEGORY_CODES = {"pleasant": 1, "neutral": 2, "unpleasant": 3}
 
 TMIN, TMAX = -0.2, 0.6 #seconds around each sound onset
 BASELINE = (None, 0) #subtract mean of the pre-stimulus period 
@@ -55,6 +58,10 @@ N1_WINDOW = (0.08, 0.15) #seconds
 P2_WINDOW = (0.15, 0.25) 
 ERP_CHANNELS = ["C3", "C4", "F3", "F4", "Pz"] #No Fz/ Cz on the headset, C3/ C4 are closest to the vertex
 TOPO_TIMES = [0.1, 0.2] #times for the scalp maps (N1, P2)
+
+#Whole-recording view on the participant page
+RECORDING_VIEW_SFREQ = 50 #Hz; the whole run is resampled to this rate for drawing only (analysis uses full rate)
+REST_BASELINE_S = 30 #length of the eyes-open baseline that starts at code 15 (psychopy_pilot.py)
 
 #Making summary across participants and for compiling a dashboard
 TONE_GROUPS = {"quieter": ["70dB", "75dB", "80dB"],
@@ -72,3 +79,5 @@ SHARED_DATA_JS = ROOT.parent / "shared" / "eeg_data.js"
 LOUDNESS_LEVELS = {"70dB": 70, "75dB": 75, "80dB": 80, "85dB": 85, "90dB": 90}
 LOUDNESS_UNIT = "dB"              # e.g. "dB" once LOUDNESS_LEVELS holds dB values
 N_PERMUTATIONS = 2000             # permutations for each participant's slope p-value
+MAIN_CHANNELS = ["C3", "C4"]      # pre-chosen main measure = average of these, channel "C3/C4" (closest to Cz on a DSI-7);
+                                  # the other ERP_CHANNELS are secondary

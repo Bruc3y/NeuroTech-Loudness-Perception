@@ -69,11 +69,14 @@ def overview_data():
         "t": np.round(first.times * 1000, 1).tolist(),
         "tones": tones,
         "groups": {g: m for g, m in cfg.TONE_GROUPS.items() if g in grand},
+        "categories": [c for c in getattr(cfg, "CATEGORY_CODES", {}) if c in grand],
         "trend_channels": main_ch,
         "summary": summary,
         "grand": {name: {"n": int(ev.nave), "n_per_channel": counts[name], "data": evoked_to_dict(ev)}
                   for name, ev in grand.items()},
         "pooled_by_participant": {p: evoked_to_dict(ev) for p, ev in levels["all_tones"].items()},
+        "category_by_participant": {c: {p: evoked_to_dict(ev) for p, ev in levels[c].items()}
+                                    for c in getattr(cfg, "CATEGORY_CODES", {}) if c in levels},
         "trend": trend,
         "grand_peaks": peak_table(grand).rename(columns={"n_epochs": "n_participants"})
                                         .replace({np.nan: None}).to_dict(orient="records"),
@@ -123,6 +126,7 @@ def amplitude_overview(participants):
         by_p.setdefault(ch, {})[p] = {k: [None if pd.isna(d[k].get(c, np.nan)) else round(float(d[k][c]), 3) for c in conds]
                                        for k in ("n1p2_mean_uv", "n1p2_peak_to_peak_uv")}
     return {
+        "categories": category_overview(amp, conds),
         "conditions": conds,
         "level_values": [amp[0]["level_values"].get(c) for c in conds],
         "level_unit": amp[0]["level_unit"],
@@ -130,6 +134,46 @@ def amplitude_overview(participants):
         "group": group.replace({np.nan: None}).to_dict(orient="records"),
         "levels_by_participant": by_p,
     }
+
+
+def category_overview(amp, conds):
+    """Group-level N1–P2 results within each picture category.
+
+    Inputs
+        amp   : list of amplitude.py outputs (one per participant).
+        conds : tone conditions in order (e.g. ["70dB", ..., "90dB"]).
+
+    Output
+        dict with: levels_by_participant {category: {channel: {participant: [N1–P2 per tone]}}},
+        group (one row per category x channel: participants, mean N1–P2 over all tones, mean slope,
+        SD, t and p of a one-sample t-test of the slopes against 0, needs 3+ participants).
+        None if no participant has category data. Also saves group_category_slopes.csv.
+    """
+    levels = pd.DataFrame([dict(participant=a["subject"], **r) for a in amp for r in a.get("category_levels", [])])
+    slopes = pd.DataFrame([dict(participant=a["subject"], **r) for a in amp for r in a.get("category_slopes", [])])
+    if levels.empty:
+        return None
+    by_p = {}
+    for (cat, ch, p), d in levels.groupby(["category", "channel", "participant"]):
+        d = d.set_index("condition").n1p2_mean_uv
+        by_p.setdefault(cat, {}).setdefault(ch, {})[p] = [None if c not in d.index else round(float(d[c]), 3) for c in conds]
+
+    group = []
+    n1p2 = slopes[slopes.measure == "n1p2_mean_uv"] if not slopes.empty else slopes
+    for (cat, ch), d in levels.groupby(["category", "channel"]):
+        per_p = d.groupby("participant").apply(lambda x: np.average(x.n1p2_mean_uv, weights=x.n_trials))
+        v = (n1p2[(n1p2.category == cat) & (n1p2.channel == ch)].slope_per_level.dropna().to_numpy()
+             if not n1p2.empty else np.array([]))
+        t, pval = stats.ttest_1samp(v, 0) if len(v) >= 3 else (np.nan, np.nan)
+        group.append(dict(category=cat, channel=ch, n_participants=int(per_p.size),
+                          n_trials=int(d.n_trials.sum()), mean_n1p2_uv=per_p.mean(),
+                          mean_slope=v.mean() if len(v) else np.nan,
+                          sd_slope=v.std(ddof=1) if len(v) > 1 else np.nan, t=t, p=pval))
+    group = pd.DataFrame(group).round(4)
+    group.to_csv(cfg.OUT_DIR / "grand_average" / "group_category_slopes.csv", index=False)
+    order = [c for c in getattr(cfg, "CATEGORY_CODES", {}) if c in by_p]
+    return {"categories": order, "levels_by_participant": by_p,
+            "group": group.replace({np.nan: None}).to_dict(orient="records")}
 
 
 def main():

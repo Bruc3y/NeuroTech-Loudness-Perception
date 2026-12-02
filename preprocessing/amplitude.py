@@ -12,9 +12,15 @@ Three measures (see the research notes in CLAUDE.md for why):
                  habituation), with a permutation p-value. This p-value is about THIS
                  participant only; group conclusions come from make_dashboard.py.
 
+  4. PER PICTURE CATEGORY: measures 2 and 3 again within each category (pleasant, neutral,
+                 unpleasant), from the category each tone epoch carries in epochs.metadata.
+
+Main measure, fixed in advance: the average of MAIN_CHANNELS (C3 and C4, the closest sites to Cz on
+a DSI-7), added as one more channel "C3/C4". The single channels are secondary.
+
 Called from pipeline.process():
-    trials, levels, slopes = amplitude.compute(epochs, events, peaks)
-    amplitude.save(subject, trials, levels, slopes)
+    trials, levels, slopes, by_cat = amplitude.compute(epochs, events, peaks)
+    amplitude.save(subject, trials, levels, slopes, by_cat)
 """
 import json
 
@@ -38,6 +44,40 @@ def loudness_levels():
     return dict(getattr(cfg, "LOUDNESS_LEVELS", default))
 
 
+def main_channels(available):
+    """MAIN_CHANNELS that are present (a channel dropped as bad is left out), in config order."""
+    return [c for c in getattr(cfg, "MAIN_CHANNELS", []) if c in available]
+
+
+def main_channel_peaks(epochs):
+    """N1 and P2 peaks on the averaged ERP of the main-channel average (e.g. "C3/C4"), per tone.
+
+    Inputs
+        epochs : mne.Epochs from make_epochs.
+
+    Output
+        pandas DataFrame in the peak_table format (condition, channel, component, peak_uv), so
+        level_summary can give "C3/C4" a peak-to-peak value like the single channels. Same rules as
+        pipeline.peak_table: NaN if the window never goes below 0 (N1) / above 0 (P2).
+        Empty if fewer than two main channels are present.
+    """
+    main = main_channels(epochs.ch_names)
+    if len(main) < 2:
+        return pd.DataFrame()
+    t, rows = epochs.times, []
+    for cond in epochs.event_id:
+        if not len(epochs[cond]):
+            continue
+        signal = epochs[cond].average(picks=main).data.mean(axis=0)
+        for comp, (t0, t1) in [("N1", cfg.N1_WINDOW), ("P2", cfg.P2_WINDOW)]:
+            y = signal[(t >= t0) & (t <= t1)]
+            i = np.argmin(y) if comp == "N1" else np.argmax(y)
+            has_peak = y[i] < 0 if comp == "N1" else y[i] > 0
+            rows.append(dict(condition=cond, channel="/".join(main), component=comp,
+                             peak_uv=round(y[i] * 1e6, 2) if has_peak else np.nan))
+    return pd.DataFrame(rows)
+
+
 def trial_amplitudes(epochs, events):
     """Measure N1, P2 and N1–P2 window means on every kept epoch.
 
@@ -46,9 +86,11 @@ def trial_amplitudes(epochs, events):
         events : numpy array from get_events (all codes), used to number the tones in order.
 
     Output
-        pandas DataFrame, one row per kept trial x ERP channel, with columns
+        pandas DataFrame, one row per kept trial x channel (ERP_CHANNELS plus the average of
+        MAIN_CHANNELS, e.g. "C3/C4"), with columns
         tone_number (1 = first tone played, counting dropped ones too; use it to match rows of
         PsychoPy's own data file), time_s (seconds from the start of the recording), condition,
+        category (picture category, from epochs.metadata; None if unknown),
         level, channel, n1_mean_uv, p2_mean_uv, n1p2_mean_uv (= p2 − n1).
     """
     levels = loudness_levels()
@@ -59,15 +101,26 @@ def trial_amplitudes(epochs, events):
     n1 = data[:, :, (t >= cfg.N1_WINDOW[0]) & (t <= cfg.N1_WINDOW[1])].mean(axis=2)
     p2 = data[:, :, (t >= cfg.P2_WINDOW[0]) & (t <= cfg.P2_WINDOW[1])].mean(axis=2)
 
+    # The average of the main channels (e.g. "C3/C4") is added as one more "channel": it is the
+    # pre-chosen main measure for the statistics.
+    main = main_channels(chans)
+    if len(main) > 1:
+        idx = [chans.index(c) for c in main]
+        n1 = np.column_stack([n1, n1[:, idx].mean(axis=1)])
+        p2 = np.column_stack([p2, p2[:, idx].mean(axis=1)])
+        chans = chans + ["/".join(main)]
+
     tone_samples = np.sort(events[np.isin(events[:, 2], list(cfg.EVENT_ID.values())), 0])
     sf = epochs.info["sfreq"]
+    meta = epochs.metadata
+    cats = meta.category.tolist() if meta is not None and "category" in meta else [None] * len(epochs)
     rows = []
     for i, (sample, _, code) in enumerate(epochs.events):
         cond = code_to_cond[code]
         for j, ch in enumerate(chans):
             rows.append(dict(tone_number=int(np.searchsorted(tone_samples, sample)) + 1,
                              time_s=round(sample / sf, 3),        # EDF recordings start at sample 0
-                             condition=cond, level=levels.get(cond, np.nan), channel=ch,
+                             condition=cond, category=cats[i], level=levels.get(cond, np.nan), channel=ch,
                              n1_mean_uv=n1[i, j], p2_mean_uv=p2[i, j], n1p2_mean_uv=p2[i, j] - n1[i, j]))
     return pd.DataFrame(rows).round(3)
 
@@ -142,37 +195,70 @@ def slopes(trials, levels_df, n_perm=None, seed=97):
     return pd.DataFrame(rows).round(4)
 
 
+def category_summary(trials):
+    """N1–P2 per tone level and loudness slope, within each picture category.
+
+    Inputs
+        trials : DataFrame from trial_amplitudes (with a category column).
+
+    Output
+        dict with two DataFrames:
+          levels : one row per category x condition x channel: category, condition, level, channel,
+                   n_trials, n1p2_mean_uv, n1p2_mean_sd_uv
+          slopes : as slopes(), one row per category x channel x measure, plus a category column
+                   (no peak-to-peak slope: there is no averaged ERP per category x level)
+    """
+    d = trials.dropna(subset=["category"])
+    if d.empty:
+        return {"levels": pd.DataFrame(), "slopes": pd.DataFrame()}
+    levels = (d.groupby(["category", "condition", "channel"])
+               .agg(level=("level", "first"), n_trials=("n1p2_mean_uv", "size"),
+                    n1p2_mean_uv=("n1p2_mean_uv", "mean"), n1p2_mean_sd_uv=("n1p2_mean_uv", "std"))
+               .reset_index().sort_values(["category", "channel", "level"]).round(3).reset_index(drop=True))
+    no_ptp = pd.DataFrame(columns=["channel", "level", "n1p2_peak_to_peak_uv"])
+    parts = [slopes(g, no_ptp).assign(category=cat) for cat, g in d.groupby("category")]
+    parts = [x for x in parts if not x.empty]
+    slopes_df = (pd.concat(parts, ignore_index=True).drop(columns="slope_peak_to_peak")
+                 if parts else pd.DataFrame())
+    return {"levels": levels, "slopes": slopes_df}
+
+
 def compute(epochs, events, peaks):
-    """All three amplitude measures for one participant.
+    """All amplitude measures for one participant.
 
     Inputs
         epochs, events, peaks : from make_epochs, get_events and measure_erps.
 
     Outputs
         trials, levels, slopes_df : DataFrames from trial_amplitudes, level_summary and slopes.
+        by_cat : dict from category_summary.
     """
     trials = trial_amplitudes(epochs, events)
-    levels = level_summary(trials, peaks)
-    return trials, levels, slopes(trials, levels)
+    levels = level_summary(trials, pd.concat([peaks, main_channel_peaks(epochs)], ignore_index=True))
+    return trials, levels, slopes(trials, levels), category_summary(trials)
 
 
-def save(subject, trials, levels, slopes_df):
+def save(subject, trials, levels, slopes_df, by_cat=None):
     """Write the amplitude results for one participant.
 
     Inputs
         subject : str. The recording's name (EDF file name without .edf).
-        trials, levels, slopes_df : from compute.
+        trials, levels, slopes_df, by_cat : from compute.
 
     Output
         Path of OUT_DIR/amplitude/<subject>.json (read by make_dashboard.py). Also writes
         <subject>_trial_amplitudes.csv, <subject>_level_amplitudes.csv and
-        <subject>_amplitude_slopes.csv to OUT_DIR/amplitude/ for the analysis team.
+        <subject>_amplitude_slopes.csv, <subject>_category_amplitudes.csv and
+        <subject>_category_slopes.csv to OUT_DIR/amplitude/ for the analysis team.
     """
     out = cfg.OUT_DIR / "amplitude"
     out.mkdir(parents=True, exist_ok=True)
     trials.to_csv(out / f"{subject}_trial_amplitudes.csv", index=False)
     levels.to_csv(out / f"{subject}_level_amplitudes.csv", index=False)
     slopes_df.to_csv(out / f"{subject}_amplitude_slopes.csv", index=False)
+    by_cat = by_cat or {"levels": pd.DataFrame(), "slopes": pd.DataFrame()}
+    by_cat["levels"].to_csv(out / f"{subject}_category_amplitudes.csv", index=False)
+    by_cat["slopes"].to_csv(out / f"{subject}_category_slopes.csv", index=False)
 
     def records(df):
         return df.replace({np.nan: None}).to_dict(orient="records")
@@ -182,11 +268,13 @@ def save(subject, trials, levels, slopes_df):
         "level_values": loudness_levels(),
         "level_unit": getattr(cfg, "LOUDNESS_UNIT", "step"),
         # compact per-channel columns, so the page can draw every trial
-        "trials": {ch: {k: d[k].tolist() for k in ("tone_number", "condition", "level",
+        "trials": {ch: {k: d[k].tolist() for k in ("tone_number", "condition", "category", "level",
                                                      "n1_mean_uv", "p2_mean_uv", "n1p2_mean_uv")}
                    for ch, d in trials.groupby("channel")},
         "levels": records(levels),
         "slopes": records(slopes_df),
+        "category_levels": records(by_cat["levels"]),
+        "category_slopes": records(by_cat["slopes"]),
     }
     path = out / f"{subject}.json"
     path.write_text(json.dumps(data))
