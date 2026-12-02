@@ -60,6 +60,123 @@ const toneVar = (i) => `--tone-${Math.min(i+1, 6)}`;
 const toneName = (t) => t === "all_tones" ? "All tone levels"
     : String(t).replace(/^(\d+)dB$/, "$1 dB").replace(/^tone_(\d+)$/, "Tone $1");
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const capital = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
+
+// ---- Trigger codes: every chart that shows stimuli names the codes they came from ----
+const CATEGORY_CODES = () => DATA.settings.CATEGORY_CODES || { pleasant: 1, neutral: 2, unpleasant: 3 };
+const TONE_CODES = () => Object.values(DATA.settings.EVENT_ID || {});
+const OTHER_CODES = () => Object.values(DATA.settings.ALL_EVENT_CODES || {})
+    .filter((c) => !TONE_CODES().includes(c) && !Object.values(CATEGORY_CODES()).includes(c));
+
+// The trigger code of a condition: "85dB" -> 7, "pleasant" -> 1 (undefined for pooled conditions)
+const codeOf = (cond) => (DATA.settings.EVENT_ID || {})[cond] ?? CATEGORY_CODES()[cond];
+
+// A set of codes, short: [4, 5, 6, 7, 8] -> "4–8"; [10, 11] -> "10, 11"
+function codeList(codes) {
+    const c = [...new Set(codes.filter((v) => v !== undefined && v !== null))].sort((a, b) => a - b);
+    return c.length > 2 && c[c.length - 1] - c[0] === c.length - 1 ? `${c[0]}–${c[c.length - 1]}` : c.join(", ");
+}
+const codesWord = (codes) => `code${codes.length === 1 ? "" : "s"} ${codeList(codes)}`;
+// Beside the onset line of tone-locked charts: which triggers time zero is
+const toneOnsetLabel = () => capital(codesWord(TONE_CODES()));
+
+// A condition's display name with its code: "85 dB · code 7"; pooled conditions get the code range
+function withCode(name, conds) {
+    const codes = [].concat(conds).map(codeOf);
+    return codes.some((c) => c === undefined) || !codes.length ? name : `${name} · ${codesWord(codes)}`;
+}
+
+// What a trigger means, in words: "70 dB tone · pleasant picture", "Pleasant picture", "Loudness prompt"
+function eventLabel(ev) {
+    if (TONE_CODES().includes(ev.code)) return `${toneName(ev.name)} tone${ev.category ? ` · ${ev.category} picture` : ""}`;
+    if (Object.values(CATEGORY_CODES()).includes(ev.code)) return `${capital(ev.name)} picture`;
+    return capital(String(ev.name).replace(/_/g, " "));
+}
+
+// The same, as short as possible, for labels beside a stem: "85 dB", "Pleasant", "Loudness prompt"
+function eventShort(ev) {
+    if (TONE_CODES().includes(ev.code)) return toneName(ev.name);
+    return capital(String(ev.name).replace(/_/g, " "));
+}
+
+function eventKind(ev) {
+    if (TONE_CODES().includes(ev.code)) return "tone";
+    if (Object.values(CATEGORY_CODES()).includes(ev.code)) return "picture";
+    return "other";
+}
+
+// Legend for trigger kinds, each with its codes: "Tone · codes 4–8"
+const triggerLegend = () => legend([
+    { name: `Tone · ${codesWord(TONE_CODES())}`, color: "--c-mean" },
+    { name: `Picture · ${codesWord(Object.values(CATEGORY_CODES()))}`, color: "--ink" },
+    { name: `Other trigger${OTHER_CODES().length ? ` · ${codesWord(OTHER_CODES())}` : ""}`, color: "--c-before" },
+]);
+
+// The nearest event within `tol` pixels of px, or null
+function nearestEvent(events, sx, px, tol = 6) {
+    let near = null;
+    for (const e of events) if (Math.abs(sx(e.t) - px) <= tol && (!near || Math.abs(sx(e.t) - px) < Math.abs(sx(near.t) - px))) near = e;
+    return near;
+}
+
+/* Trigger lane: one stem per trigger, height = its code, drawn into an existing SVG so it shares the
+   x scale of the EEG above it. Each stem is labelled with its code and, when there is room, a short name.
+     svg, sx           : target SVG and the x scale of the chart it sits under
+     events            : [{t, code, name}] already limited to the visible range
+     left, right, top, bottom : the lane's box in SVG units; axis : <g> for ticks */
+function drawTriggerLane(svg, sx, events, { left, right, top, bottom, axis }) {
+    const codes = events.map((e) => e.code);
+    const sy = linearScale([0, Math.max(15, ...codes)], [bottom, top + 12]);
+    s(svg, "text", { class: "axis-title", transform: `translate(12 ${(top + bottom) / 2}) rotate(-90)`, "text-anchor": "middle" }).textContent = "Code";
+    for (const v of [0, 5, 10, 15]) {
+        s(axis, "line", { class: "grid-line", x1: left, x2: right, y1: sy(v), y2: sy(v) });
+        s(axis, "text", { x: left - 6, y: sy(v) + 4, "text-anchor": "end" }).textContent = v;
+    }
+    // Labels never overlap: a code needs 12 px, "code · name" needs about 6 px per character
+    let lastEnd = -Infinity;
+    events.forEach((e, i) => {
+        const x = sx(e.t);
+        s(svg, "line", { class: `stem ${eventKind(e)}`, x1: x, x2: x, y1: sy(0), y2: sy(e.code) });
+        const named = `${e.code} · ${eventShort(e)}`;
+        const nextX = i + 1 < events.length ? sx(events[i + 1].t) : right;
+        const room = Math.min(nextX, right) - x;
+        if (room >= named.length * 6 + 8 && x - 4 >= lastEnd) {
+            s(svg, "text", { class: "stem-label", x: x - 4, y: sy(e.code) - 4 }).textContent = named;
+            lastEnd = x - 4 + named.length * 6;
+        } else if (x - 6 >= lastEnd) {
+            s(svg, "text", { class: "stem-label", x, y: sy(e.code) - 4, "text-anchor": "middle" }).textContent = e.code;
+            lastEnd = x + 6;
+        }
+    });
+    return sy;
+}
+
+/* A stand-alone trigger lane with the same margins as lineChart (no y label), to sit under small multiples.
+     x0, x1 : the time range of the charts above; events : [{t, code, name}]; width, height; xLabel */
+function triggerLaneChart({ x0, x1, events, width = FULL, height = 132, xLabel }) {
+    const W = width, H = height, m = { top: 8, right: 16, bottom: xLabel ? 38 : 22, left: 40 };
+    const box = h("div", { class: "chart recording" });
+    const svg = s(null, "svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Trigger codes" });
+    box.append(svg);
+    const sx = linearScale([x0, x1], [m.left, W - m.right]);
+    const axis = s(svg, "g", { class: "axis" });
+    for (const v of niceTicks(x0, x1, 8)) s(axis, "text", { x: sx(v), y: H - m.bottom + 15, "text-anchor": "middle" }).textContent = v;
+    if (xLabel) s(svg, "text", { class: "axis-title", x: (m.left + W - m.right) / 2, y: H - 4, "text-anchor": "middle" }).textContent = xLabel;
+    const visible = events.filter((e) => e.t >= x0 && e.t <= x1);
+    drawTriggerLane(svg, sx, visible, { left: m.left, right: W - m.right, top: m.top, bottom: H - m.bottom, axis });
+    const cross = s(svg, "line", { class: "crosshair", y1: m.top, y2: H - m.bottom, visibility: "hidden" });
+    const hit = s(svg, "rect", { x: m.left, y: m.top, width: W - m.left - m.right, height: H - m.top - m.bottom, fill: "transparent" });
+    hit.addEventListener("mousemove", (event) => {
+        const r = svg.getBoundingClientRect(), px = ((event.clientX - r.left) / r.width) * W;
+        const near = nearestEvent(visible, sx, px);
+        const cx = near ? sx(near.t) : px;
+        cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+        showTooltip(event, near ? `Code ${near.code} · ${eventLabel(near)}` : `${fmt(sx.invert(px), 2)} s`,
+            near ? [{ label: "Time", value: `${fmt(near.t, 2)} s` }] : []);
+    });
+    hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hideTooltip(); });
+    return box;
+}
 
 // A scale turns a data value into a pixel position
 function linearScale([d0, d1], [r0, r1]){
@@ -143,8 +260,10 @@ function legend(items){
      xTicks   : optional [{x, label}] to replace the automatic x ticks
      bands    : [{from, to, label}] shaded windows (N1/P2)
      markers  : [{x, label}] dashed vertical lines (filter cut-offs)
-     events   : [{t, name, tone}] vertical lines for triggers
+     events   : [{t, code, name}] vertical lines for triggers (solid = tone, dashed = picture, dotted = other);
+                hovering near one names it in the tooltip
      onset    : true to draw a solid line at x = 0
+     onsetLabel : text beside the onset line, e.g. "Codes 4–8" (the triggers the chart is locked to)
      dots     : true to draw a dot at every point (for short series)
      note     : text shown instead of data (e.g. "dropped (bad channel)")      
 */
@@ -198,13 +317,18 @@ function lineChart(opts){
     if (opts.yLabel) s(svg, "text", { class: "axis-title", transform: `translate(12 ${(m.top + H - m.bottom) / 2}) rotate(-90)`, "text-anchor": "middle" }).textContent = opts.yLabel;
 
     // Reference lines
-    if (opts.onset && x0 < 0) s(svg, "line", { class: "onset-line", x1: sx(0), x2: sx(0), y1: m.top, y2: H - m.bottom });
+    if (opts.onset && x0 < 0) {
+        s(svg, "line", { class: "onset-line", x1: sx(0), x2: sx(0), y1: m.top, y2: H - m.bottom });
+        // Left of the line, in the pre-stimulus part, so it never meets the N1/P2 labels
+        if (opts.onsetLabel) s(svg, "text", { class: "marker-label", x: sx(0) - 4, y: m.top + 10, "text-anchor": "end" }).textContent = opts.onsetLabel;
+    }
     for (const mk of opts.markers || []) {
         s(svg, "line", { class: "marker", x1: sx(mk.x), x2: sx(mk.x), y1: m.top, y2: H - m.bottom });
         s(svg, "text", { class: "marker-label", x: sx(mk.x) + 3, y: m.top + 10 }).textContent = mk.label;
     }
-    for (const ev of opts.events || []) {
-        s(svg, "line", { class: `event-line${ev.tone ? "" : " other"}`, x1: sx(ev.t), x2: sx(ev.t), y1: m.top, y2: H - m.bottom });
+    const events = (opts.events || []).filter((ev) => ev.t >= x0 && ev.t <= x1);
+    for (const ev of events) {
+        s(svg, "line", { class: `event-line ${eventKind(ev)}`, x1: sx(ev.t), x2: sx(ev.t), y1: m.top, y2: H - m.bottom });
     }
 
     if (opts.note) {
@@ -239,6 +363,8 @@ function lineChart(opts){
         const rows = opts.series.filter((sr) => sr.inTooltip !== false)
         .map((sr) => ({ label: sr.name, color: sr.color, value: `${fmt(sr.values[i], opts.yDigits ?? 1)} ${opts.yUnit || ""}` }));
         const xText = opts.xTicks ? (opts.xTicks.find((t) => t.x === x[i]) || {}).label : `${fmt(x[i], opts.xDigits ?? 0)} ${opts.xUnit || ""}`;
+        const near = nearestEvent(events, sx, px);
+        if (near) rows.unshift({ label: `Code ${near.code}`, value: eventLabel(near) });
         showTooltip(event, xText, rows);
     });
     hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); hideTooltip(); });
@@ -628,23 +754,6 @@ function amplitudeOverview(AO) {
 
 
 // ---- Whole recording: every channel plus the trigger codes, with drag-to-zoom ----
-const capital = (t) => String(t).charAt(0).toUpperCase() + String(t).slice(1);
-const CATEGORY_CODES = () => DATA.settings.CATEGORY_CODES || { pleasant: 1, neutral: 2, unpleasant: 3 };
-const TONE_CODES = () => Object.values(DATA.settings.EVENT_ID || {});
-
-// What a trigger means, in words: "70 dB tone · pleasant picture", "Pleasant picture", "Loudness prompt"
-function eventLabel(ev) {
-    if (TONE_CODES().includes(ev.code)) return `${toneName(ev.name)} tone${ev.category ? ` · ${ev.category} picture` : ""}`;
-    if (Object.values(CATEGORY_CODES()).includes(ev.code)) return `${capital(ev.name)} picture`;
-    return capital(String(ev.name).replace(/_/g, " "));
-}
-
-function eventKind(ev) {
-    if (TONE_CODES().includes(ev.code)) return "tone";
-    if (Object.values(CATEGORY_CODES()).includes(ev.code)) return "picture";
-    return "other";
-}
-
 // Row spacing for stacked channels: about 6 SD of a typical channel, rounded to a readable step
 function channelSpacing(R) {
     const sds = Object.entries(R.data).filter(([ch]) => !R.bad.includes(ch)).map(([, v]) => {
@@ -672,8 +781,6 @@ function recordingChart(R, view, spacing, onZoom, rowH = 40) {
     const W = FULL, H = laneBottom + 38;
     const [a, b] = view;
     const sx = linearScale([a, b], [m.left, W - m.right]);
-    const codes = R.events.map((e) => e.code);
-    const sy = linearScale([0, Math.max(15, ...codes)], [laneBottom, laneTop + 12]);
 
     const box = h("div", { class: "chart recording" });
     const svg = s(null, "svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Whole recording with trigger codes" });
@@ -696,15 +803,23 @@ function recordingChart(R, view, spacing, onZoom, rowH = 40) {
     }
     s(svg, "text", { class: "axis-title", x: (m.left + W - m.right) / 2, y: H - 4, "text-anchor": "middle" }).textContent = "Time from recording start (s)";
 
-    // Tones: a line through the EEG and a trial label underneath (labels thinned when crowded)
+    // Every trigger: one guide line from the top of the EEG down to its code stem, so each code
+    // lines up with the EEG it marks. When they would merge into a wash (over one per 8 px), only tones get one.
+    // Trial labels sit in the gap under the tones (thinned when crowded); the line breaks around them.
     const visible = R.events.filter((e) => e.t >= a && e.t <= b);
+    const crowded = visible.length > (W - m.left - m.right) / 8;
     let lastLabel = -Infinity;
-    for (const e of visible.filter((ev) => eventKind(ev) === "tone")) {
-        s(svg, "line", { class: "event-line", x1: sx(e.t), x2: sx(e.t), y1: m.top, y2: eegBottom });
-        if (sx(e.t) - lastLabel >= 28) {
-            s(svg, "text", { class: "trial-label", x: sx(e.t), y: eegBottom + 14, "text-anchor": "middle" }).textContent = `T${e.trial}`;
-            lastLabel = sx(e.t);
-        }
+    for (const e of visible) {
+        const kind = eventKind(e), x = sx(e.t);
+        if (crowded && kind !== "tone") continue;
+        const labelled = kind === "tone" && x - lastLabel >= 28;
+        const line = (y1, y2) => s(svg, "line", { class: `event-line ${kind}`, x1: x, x2: x, y1, y2 });
+        if (labelled) {
+            line(m.top, eegBottom + 2);
+            line(eegBottom + 18, laneBottom);
+            s(svg, "text", { class: "trial-label", x, y: eegBottom + 14, "text-anchor": "middle" }).textContent = `T${e.trial}`;
+            lastLabel = x;
+        } else line(m.top, laneBottom);
     }
 
     // Channels: one row each. When there are more samples than pixels, each pixel column draws its min-max range.
@@ -735,22 +850,11 @@ function recordingChart(R, view, spacing, onZoom, rowH = 40) {
         if (bad) s(svg, "text", { class: "ch-bad", x: m.left - 14, y: mid + 12, "text-anchor": "end" }).textContent = "bad";
     });
 
-    // Trigger lane: one stem per code, height = code
-    s(svg, "text", { class: "axis-title", transform: `translate(12 ${(laneTop + laneBottom) / 2}) rotate(-90)`, "text-anchor": "middle" }).textContent = "Trigger code";
-    for (const v of [0, 5, 10, 15]) {
-        s(g, "line", { class: "grid-line", x1: m.left, x2: W - m.right, y1: sy(v), y2: sy(v) });
-        s(g, "text", { x: m.left - 6, y: sy(v) + 4, "text-anchor": "end" }).textContent = v;
-    }
-    let lastCode = -Infinity;
-    for (const e of visible) {
-        s(svg, "line", { class: `stem ${eventKind(e)}`, x1: sx(e.t), x2: sx(e.t), y1: sy(0), y2: sy(e.code) });
-        if (sx(e.t) - lastCode >= 12) {
-            s(svg, "text", { class: "stem-label", x: sx(e.t), y: sy(e.code) - 4, "text-anchor": "middle" }).textContent = e.code;
-            lastCode = sx(e.t);
-        }
-    }
+    // Trigger lane: one stem per code, height = code; named when zoomed in far enough
+    drawTriggerLane(svg, sx, visible, { left: m.left, right: W - m.right, top: laneTop, bottom: laneBottom, axis: g });
 
-    // Hover: time + the nearest trigger. Drag: zoom to the dragged span. Double-click: whole recording.
+    // Hover: time + the nearest trigger, whose line is highlighted from EEG to stem.
+    // Drag: zoom to the dragged span. Double-click: whole recording.
     const cross = s(svg, "line", { class: "crosshair", y1: m.top, y2: laneBottom, visibility: "hidden" });
     const sel = s(svg, "rect", { class: "selection", y: m.top, height: laneBottom - m.top, width: 0, visibility: "hidden" });
     const hit = s(svg, "rect", { x: m.left, y: m.top, width: W - m.left - m.right, height: laneBottom - m.top, fill: "transparent", class: "zoom-area" });
@@ -759,12 +863,13 @@ function recordingChart(R, view, spacing, onZoom, rowH = 40) {
     hit.addEventListener("mousedown", (event) => { dragFrom = toX(event); event.preventDefault(); });
     hit.addEventListener("mousemove", (event) => {
         const px = toX(event), t = sx.invert(px);
-        cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
         if (dragFrom !== null) {
             sel.setAttribute("x", Math.min(dragFrom, px)); sel.setAttribute("width", Math.abs(px - dragFrom)); sel.setAttribute("visibility", "visible");
         }
-        let near = null;
-        for (const e of visible) if (Math.abs(sx(e.t) - px) <= 6 && (!near || Math.abs(e.t - t) < Math.abs(near.t - t))) near = e;
+        const near = dragFrom === null ? nearestEvent(visible, sx, px) : null;
+        const cx = near ? sx(near.t) : px;
+        cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+        cross.setAttribute("class", near ? `crosshair snapped ${eventKind(near)}` : "crosshair");
         showTooltip(event, near ? `Code ${near.code} · ${eventLabel(near)}` : `${fmt(t, 1)} s`,
             near ? [{ label: "Time", value: `${fmt(near.t, 2)} s` }, ...(near.trial ? [{ label: "Trial", value: near.trial }] : [])] : []);
     });
@@ -802,7 +907,7 @@ function recordingSpanCard(R, title, home, spacing, rowH, resetLabel) {
     return card(title,
         `Filtered ${DATA.settings.L_FREQ}–${DATA.settings.H_FREQ} Hz, before ICA; rows are ${spacing} µV apart. Drag across the chart to zoom; double-click to zoom out.`,
         h("div", { class: "rec-toolbar" },
-            legend([{ name: "Tone", color: "--c-mean" }, { name: "Picture", color: "--ink" }, { name: "Other trigger", color: "--c-before" }]),
+            triggerLegend(),
             h("div", { class: "rec-zoom" }, range, reset)),
         body);
 }
@@ -871,9 +976,9 @@ function categoryParticipant(P, erpChans) {
         "Tones grouped by the picture shown before them, all tone levels pooled. Grey lines are the other two categories.",
         erpChans, (ch) => {
         const domain = paddedExtent(cats.map((c) => B.erp[c].data[ch]));
-        return [h("div", { class: "grid-3" }, cats.map((c) => card(`ERP · ${ch} · ${c}`, `${plural(B.erp[c].nave, "epoch", "epochs")}`,
+        return [h("div", { class: "grid-3" }, cats.map((c) => card(`ERP · ${ch} · ${c}`, `${withCode("Picture", c)} · ${plural(B.erp[c].nave, "epoch", "epochs")}`,
             lineChart({
-                width: THIRD, height: 220, x: P.erp.t, onset: true, bands: ERP_BANDS, yDomain: domain, legend: false,
+                width: THIRD, height: 220, x: P.erp.t, onset: true, onsetLabel: toneOnsetLabel(), bands: ERP_BANDS, yDomain: domain, legend: false,
                 xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
                 series: [...cats.filter((o) => o !== c).map((o) => ({ name: capital(o), values: B.erp[o].data[ch], color: "--c-person", width: 1 })),
                          { name: capital(c), values: B.erp[c].data[ch], color: "--c-mean", width: 2 }],
@@ -889,9 +994,9 @@ function categoryOverview(O, chans) {
         chans, (ch) => {
         const byP = (c) => Object.entries(O.category_by_participant[c] || {}).filter(([, d]) => d[ch]);
         const domain = paddedExtent(cats.flatMap((c) => [O.grand[c].data[ch], ...byP(c).map(([, d]) => d[ch])]));
-        return [h("div", { class: "grid-3" }, cats.map((c) => card(`Grand-average ERP · ${ch} · ${c}`, `n = ${O.grand[c].n_per_channel[ch]}`,
+        return [h("div", { class: "grid-3" }, cats.map((c) => card(`Grand-average ERP · ${ch} · ${c}`, `${withCode("Picture", c)} · n = ${O.grand[c].n_per_channel[ch]}`,
             lineChart({
-                width: THIRD, height: 220, x: O.t, onset: true, bands: ERP_BANDS, yDomain: domain, legend: false,
+                width: THIRD, height: 220, x: O.t, onset: true, onsetLabel: toneOnsetLabel(), bands: ERP_BANDS, yDomain: domain, legend: false,
                 xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
                 series: [...byP(c).map(([p, d]) => ({ name: p, values: d[ch], color: "--c-person", width: 1 })),
                          { name: "Grand average", values: O.grand[c].data[ch], color: "--c-mean", width: 2 }],
@@ -929,7 +1034,7 @@ function renderOverview(){
         section("Auditory ERP",
             "Grey lines are individual participants.",
             channelCard((ch) => `Grand-average ERP · ${ch} · all tone levels`, null, chans, (ch) => lineChart({
-            x: O.t, height: 280, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+            x: O.t, height: 280, onset: true, onsetLabel: toneOnsetLabel(), bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
             series: [
                 ...Object.entries(O.pooled_by_participant).filter(([, d]) => d[ch]).map(([p, d]) =>
                 ({ name: p, values: d[ch], color: "--c-person", width: 1, inLegend: false })),
@@ -941,14 +1046,14 @@ function renderOverview(){
             `Light = quietest, dark = loudest. Groups: ${Object.entries(O.groups).map(([g, m]) => `${g} = ${m.map(toneName).join(", ")}`).join("; ")}.`,
             h("div", { class: "grid-2" },
             channelCard((ch) => `Grand-average ERP · ${ch} · tone groups`, null, chans, (ch) => lineChart({
-                width: HALF, x: O.t, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
-                series: Object.keys(O.groups).map((g, i, all) => ({ name: g, values: O.grand[g].data[ch], width: 2,
+                width: HALF, x: O.t, onset: true, onsetLabel: toneOnsetLabel(), bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+                series: Object.keys(O.groups).map((g, i, all) => ({ name: withCode(g, O.groups[g]), values: O.grand[g].data[ch], width: 2,
                 color: all.length === 2 ? ["--c-quieter", "--c-louder"][i] : toneVar(Math.round((i * 5) / Math.max(all.length - 1, 1))) })),
             })),
 
             channelCard((ch) => `Grand-average ERP · ${ch} · each tone level`, null, chans, (ch) => lineChart({
-                width: HALF, x: O.t, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
-                series: O.tones.map((t, i) => ({ name: toneName(t), values: O.grand[t].data[ch], color: toneVar(i), width: 1.6 })),
+                width: HALF, x: O.t, onset: true, onsetLabel: toneOnsetLabel(), bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+                series: O.tones.map((t, i) => ({ name: withCode(toneName(t), t), values: O.grand[t].data[ch], color: toneVar(i), width: 1.6 })),
             }))),
 
             h("div", { class: "grid-2" }, ["N1", "P2"].map((comp) => card(`${comp} mean amplitude · ${trendChans} · by tone level`,
@@ -1010,6 +1115,9 @@ function renderParticipant(P) {
         ...(P.snippet.after[ch] ? [{ name: "After", values: P.snippet.after[ch], color: "--c-after", width: 1.4 }] : []),
         ],
     })));
+    // Under the channels, on the same time axis: the code of every trigger in the snippet
+    snippetRows.push(h("div", { class: "small-multiple" }, h("div", { class: "ch-name" }, "Trigger"),
+        triggerLaneChart({ x0: P.snippet.t[0], x1: P.snippet.t[P.snippet.t.length - 1], events: P.snippet.events, xLabel: "Time from recording start (s)" })));
 
     return h("div", { class: "page-body" },
     h("div", { class: "stats" },
@@ -1023,8 +1131,10 @@ function renderParticipant(P) {
 
     section("Cleaning checks", null,
         card(`EEG · ${P.subject} · all channels · 10 s · before/after cleaning`,
-            "After = filtered, ICA applied, bad channels dropped. Solid vertical lines: tones; dotted: other events.",
-            legend([{ name: "Before", color: "--c-before" }, { name: "After", color: "--c-after" }]), snippetRows),
+            "After = filtered, ICA applied, bad channels dropped. Vertical lines mark triggers (solid: tones; dashed: pictures; dotted: other); the bottom row gives their codes.",
+            h("div", { class: "rec-toolbar" },
+                legend([{ name: "Before", color: "--c-before" }, { name: "After", color: "--c-after" }]), triggerLegend()),
+            snippetRows),
         h("div", { class: "grid-2" },
         card("Power spectrum · mean of channels · before/after cleaning", null,
         lineChart({
@@ -1057,9 +1167,9 @@ function renderParticipant(P) {
 
     section("Auditory ERP", "Light = quietest, dark = loudest; black = all tone levels.",
         channelCard((ch) => `ERP · ${P.subject} · ${ch} · each tone level`, null, erpChans, (ch) => lineChart({
-        x: P.erp.t, height: 280, onset: true, bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
+        x: P.erp.t, height: 280, onset: true, onsetLabel: toneOnsetLabel(), bands: ERP_BANDS, xLabel: "Time from tone onset (ms)", yLabel: "Amplitude (µV)", yUnit: "µV", xUnit: "ms",
         series: [
-            ...tones.filter((t) => P.erp.conditions[t]).map((t, i) => ({ name: `${toneName(t)} (n = ${P.erp.conditions[t].nave})`, values: P.erp.conditions[t].data[ch], color: toneVar(i), width: 1.6 })),
+            ...tones.filter((t) => P.erp.conditions[t]).map((t, i) => ({ name: `${withCode(toneName(t), t)} (n = ${P.erp.conditions[t].nave})`, values: P.erp.conditions[t].data[ch], color: toneVar(i), width: 1.6 })),
             { name: `All tone levels (n = ${P.erp.conditions.all_tones.nave})`, values: P.erp.conditions.all_tones.data[ch], color: "--ink", width: 2 },
         ],
         })),
