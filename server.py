@@ -31,6 +31,11 @@ DASHBOARD_ROUTES = {"/dashboard/app.js": ("app.js", "text/javascript; charset=ut
                     "/dashboard/data.js": ("data.js", "text/javascript; charset=utf-8"),
                     "/dashboard/style.css": ("style.css", "text/css; charset=utf-8")}
 TASK = {}  # The one native PsychoPy process this server launched most recently.
+# Dashboard refresh: runs pipeline.py, then make_dashboard.py, with the preprocessing venv's Python.
+PREPROCESSING = ROOT / "preprocessing"
+REFRESH_STEPS = (("Processing recordings", "pipeline.py"), ("Building the dashboard", "make_dashboard.py"))
+REFRESH = {"state": "idle"}  # The most recent refresh: idle | running | done | failed
+REFRESH_LOCK = threading.Lock()
 
 
 def psychopy_command():
@@ -117,6 +122,101 @@ def launch_task(path, session):
     TASK.clear()
     TASK.update(process=process, session_id=session["id"], started_at=now(), log=str(log_path))
     return task_status(session["id"])
+
+
+def preprocessing_python():
+    """The Python inside preprocessing/.venv (it has MNE installed), or None if the venv is missing."""
+    for path in (PREPROCESSING / ".venv" / "bin" / "python", PREPROCESSING / ".venv" / "Scripts" / "python.exe"):
+        if path.is_file():
+            return path
+    return None
+
+
+def preprocessing_paths():
+    """DATA_DIR and OUT_DIR from preprocessing/config.py (plain settings; read fresh so edits apply)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("preprocessing_config", PREPROCESSING / "config.py")
+    config = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(config)
+    return Path(config.DATA_DIR), Path(config.OUT_DIR)
+
+
+def dashboard_freshness():
+    """Is the dashboard up to date with the recordings in DATA_DIR?
+
+    New: an .edf whose name isn't in run_summary.csv (never processed).
+    Changed: an .edf modified after data.js was built.
+    Unbuilt: no data.js, or pipeline.py ran after the last make_dashboard.py.
+    """
+    try:
+        data_dir, out_dir = preprocessing_paths()
+        recordings = sorted(data_dir.glob("*.edf"))
+    except Exception:  # a broken config.py: say nothing rather than fail the status call
+        return {"up_to_date": True, "new": [], "changed": [], "unbuilt": False, "checked": False}
+    data_js = DASHBOARD / "data.js"
+    built = data_js.stat().st_mtime if data_js.is_file() else None
+    summary = out_dir / "run_summary.csv"
+    processed = set()
+    if summary.is_file():
+        with summary.open(newline="", encoding="utf-8") as stream:
+            processed = {row.get("file", "") for row in csv.DictReader(stream)}
+    new = [path.stem for path in recordings if path.stem not in processed]
+    changed = [path.stem for path in recordings if path.stem in processed and built is not None and path.stat().st_mtime > built]
+    unbuilt = built is None or (summary.is_file() and summary.stat().st_mtime > built)
+    return {"up_to_date": not (new or changed or unbuilt), "new": new, "changed": changed,
+            "unbuilt": unbuilt, "checked": True}
+
+
+def refresh_status():
+    with REFRESH_LOCK:
+        status = dict(REFRESH)
+    status["freshness"] = dashboard_freshness()
+    return status
+
+
+def log_tail(path, lines=6):
+    try:
+        return "\n".join(path.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-lines:])
+    except OSError:
+        return ""
+
+
+def run_refresh(python, log_path):
+    # Fixed scripts in a fixed folder; nothing from the request is executed. Agg: never open plot windows.
+    env = dict(os.environ, MPLBACKEND="Agg", PYTHONUNBUFFERED="1")
+    error = None
+    try:
+        with log_path.open("wb") as log:
+            for index, (label, script) in enumerate(REFRESH_STEPS, start=1):
+                with REFRESH_LOCK:
+                    REFRESH.update(step=label, step_index=index)
+                code = subprocess.run([str(python), script], cwd=str(PREPROCESSING), env=env,
+                                      stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT).returncode
+                if code != 0:
+                    error = script + " stopped with an error (exit code " + str(code) + ")."
+                    break
+    except OSError as failure:
+        error = "Could not run the preprocessing scripts: " + str(failure)
+    with REFRESH_LOCK:
+        REFRESH.update(state="failed" if error else "done", error=error, finished_at=now(),
+                       log_tail=log_tail(log_path) if error else None)
+
+
+def start_refresh():
+    python = preprocessing_python()
+    if python is None:
+        raise FileNotFoundError("preprocessing/.venv was not found. Set it up once as described in preprocessing/README.md.")
+    log_path = PREPROCESSING / "output" / "dashboard_refresh.log"
+    with REFRESH_LOCK:
+        if REFRESH.get("state") == "running":
+            raise PermissionError("The dashboard is already refreshing.")
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        REFRESH.clear()
+        REFRESH.update(state="running", step=REFRESH_STEPS[0][0], step_index=1, steps=len(REFRESH_STEPS),
+                       started_at=now(), finished_at=None, error=None, log_tail=None,
+                       log="preprocessing/output/dashboard_refresh.log")
+    threading.Thread(target=run_refresh, args=(python, log_path), daemon=True).start()
+    return refresh_status()
 
 
 RANKING_LETTERS = ("A", "B", "C", "D", "E")
@@ -239,6 +339,8 @@ class Handler(SimpleHTTPRequestHandler):
                         "eeg": "not_monitored", "version": "0.4.0"})
                 if route == "/api/stimuli":
                     return self.send_json(STIMULI)
+                if route == "/api/dashboard/refresh":
+                    return self.send_json(refresh_status())
                 if route == "/api/sessions":
                     sessions = []
                     for path in sorted(DATA.glob("sub-*/ses-*/session.json"), reverse=True):
@@ -313,6 +415,8 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError("Request must be a JSON object")
+            if route == "/api/dashboard/refresh":
+                return self.send_json(start_refresh(), 202)
             with LOCK:
                 if route == "/api/sessions":
                     participant = body.get("participant", "")

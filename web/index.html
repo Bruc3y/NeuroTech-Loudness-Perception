@@ -2,29 +2,32 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#990000">
+  <meta name="theme-color" content="#ffffff">
   <title>NeuroNerds · Study station</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/dashboard/style.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="app-shell">
+  <header class="topbar">
+    <div class="brand-area"><a class="brand" href="#session" aria-label="NeuroNerds: study station"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M19 45V19M45 45V19" stroke-width="6"/><path d="M26 21V31M32 23.5V40.5M38 33V43" stroke-width="4.4"/></g></svg></span><span class="wordmark">NeuroNerds<small>Loudness perception</small></span></a></div>
+    <nav id="breadcrumb" aria-label="Breadcrumb"></nav>
+    <div class="topbar-status"><span class="mode-tag" id="mode-tag">SIMULATION</span></div>
+  </header>
+  <div class="app-body">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="NeuroNerds home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M19 45V19M45 45V19" stroke-width="6"/><path d="M26 21V31M32 23.5V40.5M38 33V43" stroke-width="4.4"/></g></svg></span><span>NeuroNerds<small>LOUDNESS PERCEPTION</small></span></a>
-      <p class="sidebar-label">Session</p>
-      <nav id="step-list" aria-label="Session progress"></nav>
       <nav class="view-nav" aria-label="Menu">
-        <p class="sidebar-label">Menu</p>
-        <a href="#session" data-view="session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10M9 12h10M9 19h10"/><path d="M4 5h1M4 12h1M4 19h1"/></svg><span>Session</span></a>
+        <a href="#session" data-view="session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10M9 12h10M9 19h10"/><path d="M4 5h1M4 12h1M4 19h1"/></svg><span>Session</span><svg class="chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></a>
+        <div class="session-dropdown"><div id="step-list" role="list" aria-label="Session progress"></div></div>
         <a href="#dashboard" data-view="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h3l2.5-6 4 12 4-12 2.5 6h4"/></svg><span>Dashboard</span></a>
       </nav>
     </aside>
     <div class="workspace">
-      <header class="topbar"><div id="breadcrumb">Study station <span>/</span> New session</div><div class="header-right"><span class="mode-tag">SIMULATION</span></div></header>
       <main id="main" tabindex="-1"></main>
-      <footer><span>NeuroNerds / Loudness Perception</span></footer>
     </div>
   </div>
   <div id="notice" role="alert" hidden></div>

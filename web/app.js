@@ -1,5 +1,5 @@
 const main = document.querySelector('#main');
-const steps = ['Check-In', 'Station Check', 'Screening', 'Sound Discrimination', 'Loudness Ranking', 'Researcher Review', 'PsychoPy Task', 'Session Summary'];
+const steps = ['Check-in', 'Station check', 'Screening', 'Sound discrimination', 'Loudness ranking', 'Researcher review', 'PsychoPy task', 'Session summary'];
 // 'psychopy' starts when the PsychoPy task is launched. Older sessions may be in the retired browser
 // task phase 'main', which occupies the same step.
 const phaseOrder = ['setup', 'screening', 'discrimination', 'ranking', 'review', 'psychopy', 'complete'];
@@ -171,7 +171,7 @@ function fileTone(trial, start = audio.currentTime + 0.06) {
 function gallery() {
   const dialog = document.createElement('dialog');
   dialog.style.maxWidth = '1000px';
-  dialog.innerHTML = `<div class="dialog-heading"><h2>Supplied image set · 72 images</h2><button class="close-button" aria-label="Close">×</button></div><p>24 images per category. The unpleasant category includes disturbing scenes.</p><label>Category <select id="gallery-category"><option value="pleasant">Pleasant</option><option value="neutral">Neutral</option><option value="unpleasant">Unpleasant</option></select></label><div id="gallery-images" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px"></div>`;
+  dialog.innerHTML = `<div class="dialog-heading"><h2>Stimulus images · 72</h2><button class="close-button" aria-label="Close">×</button></div><p>24 per category. Unpleasant includes disturbing scenes.</p><label>Category <select id="gallery-category"><option value="pleasant">Pleasant</option><option value="neutral">Neutral</option><option value="unpleasant">Unpleasant</option></select></label><div id="gallery-images" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:20px"></div>`;
   document.body.append(dialog);
   const update = () => { dialog.querySelector('#gallery-images').innerHTML = stimuli.images.filter(item=>item.valence===dialog.querySelector('select').value).map(item=>`<figure style="margin:0"><img loading="lazy" src="${escape(encodeURI(item.path))}" alt="${escape(item.filename)}" style="width:100%;height:110px;object-fit:contain"><figcaption class="small">${escape(item.filename)}</figcaption></figure>`).join(''); };
   dialog.querySelector('select').onchange = update;
@@ -182,9 +182,8 @@ function gallery() {
 
 // lead: the panel is the page's primary element (Researcher review), not a footnote to the browser task.
 function taskPanel(lead = false) {
-  return `<section class="panel task-launch${lead ? ' lead' : ''}" id="task-panel"><div class="panel-top"><span class="pill">EEG SESSION</span></div>
-    <h2>Run the image-and-tone task in PsychoPy.</h2>
-    <p>${lead ? '' : 'For EEG data, use this instead of the browser simulation (which sends no triggers). '}PsychoPy opens full screen on this Mac, shows the images, plays the tones and sends the Trigger Hub markers. Its setup dialog asks for the Trigger Hub port, trial count, audio output and equipment checks.</p>
+  return `<section class="panel task-launch${lead ? ' lead' : ''}" id="task-panel"><h2>PsychoPy task</h2>
+    <p>${lead ? '' : 'Use this for EEG data; the browser simulation sends no triggers. '}Runs full screen on this Mac and sends Trigger Hub markers.</p>
     <ol class="run-steps"><li>Start the raw EEG + Trigger recording in DSI-Streamer on Windows.</li><li>Launch PsychoPy below, complete its setup dialog, then press SPACE once the recording is running.</li><li>After the completion screen, wait 5 seconds, then stop the Windows recording.</li></ol>
     <div id="task-status" class="task-status" aria-live="polite">${taskStatusHtml()}</div></section>`;
 }
@@ -197,7 +196,7 @@ function taskStatusHtml() {
   const exited = info.launcher?.state === 'exited' ? `<p class="small">PsychoPy closed${info.launcher.exit_code ? ` with an error (exit code ${info.launcher.exit_code}). See ${escape(info.launcher.log)}` : ''}.</p>` : '';
   const launch = !info.psychopy_available ? '<p class="small disconnected">PsychoPy was not found in Applications. Install it, or start the server with PSYCHOPY_PYTHON set.</p>'
     : info.other_session_running ? '<p class="small">PsychoPy is already running for another session.</p>'
-    : `<div class="launch-row">${primary(running ? 'PsychoPy is running…' : 'Launch PsychoPy task', 'launch-task', running ? 'disabled' : '')}<span>${running ? 'Complete the setup dialog on this Mac. It may open behind the browser.' : 'Opens the PsychoPy setup dialog on this Mac.'}</span></div>`;
+    : `<div class="launch-row">${primary(running ? 'PsychoPy is running…' : 'Launch PsychoPy task', 'launch-task', running ? 'disabled' : '')}<span>${running ? 'Complete the setup dialog on this Mac. It may open behind the browser.' : ''}</span></div>`;
   return `${launch}${exited}${runs ? `<div style="margin-top:16px">${runs}</div>` : ''}`;
 }
 
@@ -233,44 +232,48 @@ const SCREENING_QUESTIONS = [
   {key:'medical_consultation', label:'Have you received medical consultation for any of the above conditions?'}
 ];
 
-// Session progress at the top of the sidebar; shown on both views.
+// Session progress, nested under the Session menu item in the sidebar.
 function renderSteps() {
   const index = session ? (state().phase === 'aborted' ? steps.length - 1 : phaseOrder.indexOf(stepPhase(state().phase)) + 1) : 0;
-  document.querySelector('#step-list').innerHTML = steps.map((name, i) => `<div class="step ${i === index ? 'current' : ''} ${i < index ? 'done' : ''}"${i === index ? ' aria-current="step"' : ''}><span>${i < index ? ICON.check : pad(i + 1)}</span><div>${name}</div></div>`).join('');
+  document.querySelector('#step-list').innerHTML = steps.map((name, i) => `<div role="listitem" class="step ${i === index ? 'current' : ''} ${i < index ? 'done' : ''}"${i === index ? ' aria-current="step"' : ''}><span>${i < index ? ICON.check : pad(i + 1)}</span><div>${name}</div></div>`).join('');
   document.querySelectorAll('.view-nav a').forEach(link => {
     if (link.dataset.view === view) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
   });
+  // The steps fold open under Session while the session view shows, and close on the dashboard.
+  document.querySelector('.view-nav').classList.toggle('session-open', view === 'session');
+  // SIMULATION tag: session view only (the dashboard shows real EEG results).
+  document.querySelector('#mode-tag').hidden = view !== 'session';
   return index;
 }
 
-// eyebrow is used only on the home page; session pages show their step number instead.
-function shell(title, description, content, eyebrow = '') {
-  const index = renderSteps();
-  document.querySelector('#breadcrumb').innerHTML = `Study station <span>/</span> ${session ? `<b class="mono">${escape(session.participant)}</b>` : 'New session'}`;
+const crumbs = current => `<a href="#session">Study station</a><span class="sep" aria-hidden="true">/</span><b aria-current="page">${current}</b>`;
+
+function shell(title, description, content) {
+  renderSteps();
+  document.querySelector('#breadcrumb').innerHTML = crumbs(session ? `<span class="mono">${escape(session.participant)}</span>` : 'New session');
   const controls = session ? `<div class="session-controls"><span class="save-status ${saveFailure ? 'failed' : ''}"><i></i>${saveFailure ? 'Save needs attention' : 'Checkpoints saved locally'}</span>${button('Session details', 'details')}${!['complete', 'aborted'].includes(state().phase) ? button('Pause', 'pause') : ''}</div>` : '';
-  const label = session ? `Step ${pad(index + 1)} / ${pad(steps.length)}` : eyebrow;
-  main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">${label}</p><h1>${title}</h1><p class="intro">${description}</p></div>${controls}</div>${content}`;
+  main.innerHTML = `<div class="page-heading"><div><h1>${title}</h1><p class="intro">${description}</p></div>${controls}</div>${content}`;
 }
 
 // Steps the researcher runs after check-in, as listed on the home page.
 const PROTOCOL = [
-  ['Station Check', 'Audio level and equipment confirmation', '1 kHz tone'],
-  ['Screening', 'Hearing case history questionnaire', '9 items'],
-  ['Sound Discrimination', 'Adaptive two-interval loudness comparison', '12 trials'],
-  ['Loudness Ranking', 'Order five levels, quietest to loudest', '70–90 dB'],
-  ['Researcher Review', 'Screening results and PsychoPy launch', 'Review'],
-  ['PsychoPy Task', 'Image and tone trials with Trigger Hub markers', '72 trials'],
+  ['Station check', 'Audio level and equipment check', '1 kHz tone'],
+  ['Screening', 'Hearing history questionnaire', '9 items'],
+  ['Sound discrimination', 'Adaptive 2IFC loudness discrimination', '12 trials'],
+  ['Loudness ranking', 'Rank 5 levels, quietest to loudest', '70–90 dB'],
+  ['Researcher review', 'Check screening results, launch PsychoPy', 'Manual'],
+  ['PsychoPy task', 'Image and tone trials, EEG markers via Trigger Hub', '72 trials'],
 ];
 
 function home() {
-  shell('Study Station', 'Check in a participant to start a session, or resume a saved one.', `
-    <div class="home-grid"><section class="panel checkin-panel"><h2>New session</h2><p>Enter the participant’s study ID to begin.</p>
-      <form id="checkin"><label for="participant">Participant ID</label><input id="participant" class="mono" name="participant" placeholder="e.g. DEMO014" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" required autocomplete="off"><span class="field-hint">Letters, numbers, underscores and hyphens.</span>
-      <label class="check-row"><input type="checkbox" name="ack" required><span>I’m testing a prototype with demo data.</span></label><button class="button primary wide" type="submit">Begin session<span aria-hidden="true">→</span></button></form>
-      <p class="privacy-note">Responses are saved to the local data folder, one directory per session.</p></section>
+  shell('Study station', 'Start a new session or resume a saved one.', `
+    <div class="home-grid"><section class="panel checkin-panel"><h2>New session</h2>
+      <form id="checkin"><label for="participant">Participant ID</label><input id="participant" class="mono" name="participant" placeholder="DEMO014" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" required autocomplete="off"><span class="field-hint">Letters, numbers, underscores and hyphens.</span>
+      <label class="check-row"><input type="checkbox" name="ack" required><span>Use simulated data (demo mode)</span></label><button class="button primary wide" type="submit">Start session<span aria-hidden="true">→</span></button></form>
+      <p class="privacy-note">Data is saved to <code>${escape(station.data_directory)}</code>, one folder per session.</p></section>
     <section class="panel protocol-panel"><h2>Session protocol</h2><ol class="protocol-list">${PROTOCOL.map(([name, detail, meta], i) => `<li><span class="protocol-index">${pad(i + 2)}</span><div><strong>${name}</strong><span>${detail}</span></div><span class="protocol-meta">${meta}</span></li>`).join('')}</ol>
-      <div class="protocol-footer">${button('Browse images', 'gallery')}</div></section></div>
-    <section class="recent"><div class="section-heading"><h2>Recent sessions</h2><span>${recent.length} saved</span></div>${recent.length ? `<div class="session-list">${recent.slice(0, 6).map(item => `<div class="session-row"><strong class="mono">${escape(item.participant)}</strong><small>${new Date(item.created_at).toLocaleString()}</small><span class="phase-pill">${escape(item.phase.replaceAll('_',' '))}</span><button class="button text-button" data-action="resume" data-id="${escape(item.id)}">${['complete','aborted'].includes(item.phase) ? 'View summary' : 'Resume'} →</button></div>`).join('')}</div>` : '<div class="empty-state">Saved sessions appear here. Incomplete sessions can be resumed.</div>'}</section>`, 'Loudness perception study');
+      <div class="protocol-footer">${button('View stimuli', 'gallery')}</div></section></div>
+    <section class="recent"><div class="section-heading"><h2>Recent sessions</h2><span>${recent.length} saved</span></div>${recent.length ? `<div class="session-list">${recent.slice(0, 6).map(item => `<div class="session-row"><strong class="mono">${escape(item.participant)}</strong><small>${new Date(item.created_at).toLocaleString()}</small><span class="phase-pill">${escape(item.phase.replaceAll('_',' '))}</span><button class="button text-button" data-action="resume" data-id="${escape(item.id)}">${['complete','aborted'].includes(item.phase) ? 'View summary' : 'Resume'} →</button></div>`).join('')}</div>` : '<div class="empty-state">No saved sessions. Incomplete sessions can be resumed here.</div>'}</section>`);
 }
 
 function render() {
@@ -297,9 +300,13 @@ let dashboardRequest = 0;
 async function showDashboard() {
   const ticket = ++dashboardRequest;
   renderSteps();
-  document.querySelector('#breadcrumb').innerHTML = 'Study station <span>/</span> EEG dashboard';
-  main.innerHTML = `<div class="page-heading"><div><p class="eyebrow">EEG results</p><h1>EEG Dashboard</h1><p class="intro" id="dash-meta">Loading preprocessing results…</p></div></div>
+  document.querySelector('#breadcrumb').innerHTML = crumbs('EEG dashboard');
+  main.innerHTML = `<div class="page-heading"><div><h1>EEG dashboard</h1><p class="intro" id="dash-meta">Loading preprocessing results…</p></div>
+    <div class="refresh-controls"><div class="refresh-row"><span class="refresh-status" id="refresh-status" aria-live="polite"></span><button class="button" id="refresh-button" data-action="refresh-dashboard">Refresh</button></div><p class="refresh-confirm" id="refresh-confirm" role="status" hidden></p></div></div>
     <div class="dash in-station" id="dash-root"><nav class="tabs" id="dash-tabs" aria-label="Dashboard pages"></nav><div id="dash-page"></div><div class="tooltip" id="dash-tooltip" role="status" hidden></div></div>`;
+  pollRefresh();
+  const before = justRefreshed;
+  justRefreshed = null;
   try {
     if (!window.EEGDashboard) await loadScript('/dashboard/app.js');
     document.querySelector('script[data-eeg-data]')?.remove();
@@ -309,8 +316,8 @@ async function showDashboard() {
   } catch (error) {
     if (ticket !== dashboardRequest || view !== 'dashboard') return;
     document.querySelector('#dash-meta').textContent = 'No preprocessing results yet.';
-    document.querySelector('#dash-root').innerHTML = `<section class="panel dash-empty"><h2>The dashboard has no data to show.</h2>
-      <p>The station reads <code>preprocessing/dashboard/data.js</code>, which isn’t there yet. In the <code>preprocessing</code> folder, run <code>python pipeline.py</code>, then <code>python make_dashboard.py</code>, then open Dashboard again.</p></section>`;
+    document.querySelector('#dash-root').innerHTML = `<section class="panel dash-empty"><h2>No dashboard data</h2>
+      <p>Click Refresh to process the recordings in <code>preprocessing/data/raw</code>.</p></section>`;
     return;
   }
   if (ticket !== dashboardRequest || view !== 'dashboard') return;
@@ -319,6 +326,98 @@ async function showDashboard() {
     tabs: document.querySelector('#dash-tabs'), meta: document.querySelector('#dash-meta'),
     tooltip: document.querySelector('#dash-tooltip'), prefix: 'dashboard/',
   });
+  if (before) confirmRefresh(refreshResult(before));
+}
+
+// Recordings (by file name) in the loaded dashboard data, with whether each one processed.
+function recordingStatus() {
+  return new Map((window.EEG_DATA?.overview?.summary || []).map(row => [row.file, row.status === 'OK']));
+}
+
+// "✓ 2 participants added · 1 new recording failed", or "No new data found · Dashboard is up to date".
+function refreshResult(before) {
+  const added = [...recordingStatus()].filter(([file]) => !before.has(file));
+  const ok = added.filter(([, processed]) => processed).length;
+  const failed = added.length - ok;
+  if (!added.length) return {text: 'No new data found · Dashboard is up to date', found: false};
+  return {found: true, text: [ok ? `✓ ${ok} participant${ok === 1 ? '' : 's'} added` : '',
+    failed ? `${failed} new recording${failed === 1 ? '' : 's'} failed` : ''].filter(Boolean).join(' · ')};
+}
+
+// Refresh: the server runs preprocessing/pipeline.py, then make_dashboard.py, on every recording in
+// DATA_DIR. The page polls the server: every 2 s while a refresh runs (progress), every 10 s otherwise.
+// Each answer also says whether the dashboard is up to date with DATA_DIR (new or changed recordings,
+// or results not yet built). Not up to date: Refresh is the primary (cardinal) button. Up to date: white.
+let refreshPoll = null;
+let refreshWatched = false;   // this page saw the run in progress, so it reloads/reports when it ends
+let justRefreshed = null;     // recordings known before a refresh; set until the reloaded dashboard is drawn
+
+// Confirmation under the button for 5 seconds.
+let confirmTimer = null;
+function confirmRefresh({text, found}) {
+  const note = document.querySelector('#refresh-confirm');
+  if (!note) return;
+  note.textContent = text;
+  note.classList.toggle('nothing-new', !found);
+  note.hidden = false;
+  note.classList.remove('fading');
+  clearTimeout(confirmTimer);
+  confirmTimer = setTimeout(() => {
+    note.classList.add('fading');
+    confirmTimer = setTimeout(() => { note.hidden = true; note.classList.remove('fading'); }, 300);
+  }, 5000);
+}
+
+// "2 new recordings · 1 changed recording", or "Results not on the dashboard yet"
+function pendingText(fresh) {
+  const count = (n, word) => n ? `${n} ${word}${n === 1 ? '' : 's'}` : '';
+  const parts = [count(fresh.new.length, 'new recording'), count(fresh.changed.length, 'changed recording')].filter(Boolean);
+  return parts.length ? parts.join(' · ') : 'Results not on the dashboard yet';
+}
+
+function showRefresh(status) {
+  const control = document.querySelector('#refresh-button');
+  if (!control) return;
+  const running = status.state === 'running';
+  const fresh = status.freshness;
+  const upToDate = !fresh || fresh.up_to_date;
+  control.disabled = running;
+  control.textContent = running ? 'Refreshing…' : 'Refresh';
+  control.classList.toggle('primary', !upToDate);
+  control.title = upToDate ? 'Dashboard is up to date' : '';
+  document.querySelector('#refresh-status').textContent = running ? `Step ${status.step_index} of ${status.steps} · ${status.step}`
+    : upToDate ? '' : pendingText(fresh);
+}
+
+function scheduleRefreshPoll(delay) {
+  clearTimeout(refreshPoll);
+  refreshPoll = view === 'dashboard' || refreshWatched ? setTimeout(pollRefresh, delay) : null;
+}
+
+async function pollRefresh() {
+  let status;
+  try { status = await request('/api/dashboard/refresh'); } catch (error) { return scheduleRefreshPoll(10000); }
+  showRefresh(status);
+  if (status.state === 'running') {
+    refreshWatched = true;
+    return scheduleRefreshPoll(2000);
+  }
+  if (refreshWatched) {
+    refreshWatched = false;
+    if (status.state === 'failed') notify(`Refresh failed: ${status.error} Details: ${status.log}`);
+    else if (view === 'dashboard') { justRefreshed = new Set(recordingStatus().keys()); return showDashboard(); }
+  }
+  scheduleRefreshPoll(10000);
+}
+
+async function startRefresh() {
+  try {
+    showRefresh(await request('/api/dashboard/refresh', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}));
+  } catch (error) {
+    return notify(`Refresh could not start: ${error.message}`);
+  }
+  refreshWatched = true;
+  scheduleRefreshPoll(2000);
 }
 
 function showView() {
@@ -350,12 +449,12 @@ function renderPage() {
   if (!session) return home();
   const s = state();
   const count = s.discrimination.length;
-  if (s.phase === 'setup') shell('Station Check', 'Confirm the audio level and equipment before the participant begins.', `
+  if (s.phase === 'setup') shell('Station check', 'Confirm the audio level and equipment before the participant begins.', `
     <div class="content-grid"><section class="panel"><h2>Audio level</h2><p>Turn the computer volume down, then play the test tone. Adjust to a comfortable level.</p><div class="sound-preview"><span class="sound-icon">${ICON.speaker}</span><div><strong>1,000 Hz · 1 second</strong><span>Quiet starting gain · 10 ms ramps</span></div>${button('Play test tone', 'test-tone', busy ? 'disabled' : '')}</div>
     <form id="station-check"><label class="check-row"><input name="comfortable" type="checkbox" required ${s.checks.comfortable?'checked':''}><span>The test tone is audible and comfortable.</span></label><label class="check-row"><input name="demo" type="checkbox" required ${s.checks.demo?'checked':''}><span>I understand this session uses demo stimuli and records no EEG.</span></label><button class="button primary" type="submit">Continue to screening <span>→</span></button></form></section>
-    <aside class="panel muted-panel"><h2>Connections</h2><div class="connection"><span>Browser audio</span><b>Available</b></div><div class="connection"><span>PsychoPy (native task)</span>${station.psychopy_available ? '<b>Launcher ready</b>' : '<b class="disconnected">Not found</b>'}</div><div class="connection"><span>DSI-7 / DSI Streamer</span><b class="disconnected">Disconnected</b></div><div class="connection"><span>Session storage</span><b>Local folder</b></div><p class="small">For EEG sessions, launch PsychoPy from the Researcher review step. The Windows DSI-Streamer recording is still started and stopped by hand; this browser does not monitor it.</p></aside></div>`);
-  if (s.phase === 'screening') shell('Screening Questionnaire', 'Hearing case history. Responses are saved for researcher review.', `
-    <section class="panel narrow"><form id="screening-form"><p class="section-label">Case history</p>${SCREENING_QUESTIONS.map(({key,label,followUp})=>{
+    <aside class="panel muted-panel"><h2>Connections</h2><div class="connection"><span>Browser audio</span><b>Available</b></div><div class="connection"><span>PsychoPy (native task)</span>${station.psychopy_available ? '<b>Launcher ready</b>' : '<b class="disconnected">Not found</b>'}</div><div class="connection"><span>DSI-7 / DSI Streamer</span><b class="disconnected">Disconnected</b></div><div class="connection"><span>Session storage</span><b>Local folder</b></div><p class="small">The DSI-Streamer recording on Windows is started and stopped by hand.</p></aside></div>`);
+  if (s.phase === 'screening') shell('Screening', 'Hearing case history questionnaire.', `
+    <section class="panel narrow"><form id="screening-form">${SCREENING_QUESTIONS.map(({key,label,followUp})=>{
       const choices=(name,options,disabled='')=>`<div class="choices">${options.map(value=>`<label class="choice"><input type="radio" name="${name}" value="${value}" required ${disabled} ${s.screening[name]===value?'checked':''}><span>${value}</span></label>`).join('')}</div>`;
       const open=s.screening[key]==='Yes';
       const follow=followUp?`<fieldset class="follow-up" data-parent="${key}" ${open?'':'hidden'}><legend>${followUp.label}</legend>${choices(followUp.key,followUp.options,open?'':'disabled')}</fieldset>`:'';
@@ -363,19 +462,19 @@ function renderPage() {
     }).join('')}<button class="button primary" type="submit">Continue to sound comparisons <span>→</span></button></form></section>`);
   if (s.phase === 'discrimination') {
     const fraction = count / 12 * 100;
-    shell('Sound Discrimination', 'Two tones play in sequence. Choose the louder one after both have finished.', `
+    shell('Sound discrimination', 'Two tones play in sequence. Choose the louder one after both have finished.', `
       <section class="panel task-panel"><div class="panel-top"><span>Comparison <b class="mono">${pad(Math.min(count+1,12))} / 12</b></span></div><div class="progress-track" role="progressbar" aria-label="Comparisons completed" aria-valuenow="${count}" aria-valuemin="0" aria-valuemax="12"><span style="width:${fraction}%"></span></div>
-      <div class="listening-stage"><div class="listening-symbol ${busy ? 'active' : ''}">${busy ? ICON.speaker : ICON.wave}</div><h2 id="play-status" aria-live="polite">${readyForAnswer?'Choose the louder interval.':busy?'Listen to both tones…':'Ready when you are.'}</h2><p>${readyForAnswer?'Replay the pair if needed. There is no feedback between comparisons.':'The difference adjusts as you go. Keep the computer volume fixed.'}</p></div>
-      <div class="center">${readyForAnswer ? button('Replay tone pair', 'disc-replay') : primary(busy ? 'Playing…' : 'Play tone pair', 'disc-play', busy ? 'disabled' : '')}</div><div class="answer-grid">${button('<small>INTERVAL 01</small>First tone', 'answer-1', !readyForAnswer?'disabled':'')}${button('<small>INTERVAL 02</small>Second tone', 'answer-2', !readyForAnswer?'disabled':'')}</div></section>`);
+      <div class="listening-stage"><div class="listening-symbol ${busy ? 'active' : ''}">${busy ? ICON.speaker : ICON.wave}</div><h2 id="play-status" aria-live="polite">${readyForAnswer?'Choose the louder interval.':busy?'Listen to both tones…':'Ready when you are.'}</h2>${readyForAnswer ? '' : '<p>Keep the computer volume fixed.</p>'}</div>
+      <div class="center">${readyForAnswer ? button('Replay tone pair', 'disc-replay') : primary(busy ? 'Playing…' : 'Play tone pair', 'disc-play', busy ? 'disabled' : '')}</div><div class="answer-grid">${button('<small>Interval 1</small>First tone', 'answer-1', !readyForAnswer?'disabled':'')}${button('<small>Interval 2</small>Second tone', 'answer-2', !readyForAnswer?'disabled':'')}</div></section>`);
   }
   if (s.phase === 'ranking') {
     const r = s.ranking;
     const heard = RANKING_LABELS.filter(label => r.plays[label] > 0).length;
     const allHeard = heard === RANKING_LABELS.length;
     const status = rankingPlaying ? `Playing ${rankingPlaying}…` : allHeard ? 'Rank from 1 (quietest) to 5 (loudest).' : `Listen to all five tones, then rank them. ${heard} of 5 heard.`;
-    shell('Loudness Ranking', 'Play each tone, then rank them from quietest to loudest. Tones can be replayed.', `
+    shell('Loudness ranking', 'Play each tone, then rank them from quietest to loudest.', `
       <section class="panel task-panel"><div class="panel-top"><span>Tones played <b class="mono">${heard} / 5</b></span></div>
-      <div class="listening-stage"><div class="listening-symbol ${rankingPlaying ? 'active' : ''}">${rankingPlaying ? ICON.speaker : ICON.wave}</div><h2 id="play-status" aria-live="polite">${status}</h2><p>Use each rank once. Choosing a rank that is already taken clears it from the other tone. Keep the computer volume fixed.</p></div>
+      <div class="listening-stage"><div class="listening-symbol ${rankingPlaying ? 'active' : ''}">${rankingPlaying ? ICON.speaker : ICON.wave}</div><h2 id="play-status" aria-live="polite">${status}</h2><p>Each rank can be used once; picking a taken rank moves it. Keep the computer volume fixed.</p></div>
       <form id="ranking-form"><div class="rank-list"><div class="rank-row rank-header" aria-hidden="true"><span></span><span></span><div class="scale-labels"><span>1 · Quietest</span><span>5 · Loudest</span></div></div>
       ${RANKING_LABELS.map(label => `<div class="rank-row" role="group" aria-label="Tone ${label}"><span class="rank-letter" aria-hidden="true">${label}</span>${button(rankingPlaying === label ? 'Playing…' : r.plays[label] ? `Replay ${label} <span aria-hidden="true">✓</span>` : `Play ${label}`, 'rank-play', `data-label="${label}" ${busy ? 'disabled' : ''}`)}<div class="rating-options">${[1,2,3,4,5].map(value => `<label><input type="radio" name="rank-${label}" value="${value}" aria-label="Tone ${label}, rank ${value}" required ${r.ranks[label] === value ? 'checked' : ''} ${allHeard ? '' : 'disabled'}><span>${value}</span></label>`).join('')}</div></div>`).join('')}</div>
       <div class="center"><button class="button primary" type="submit" ${allHeard && !busy ? '' : 'disabled'}>Save ranking & continue<span>→</span></button></div></form></section>`);
@@ -385,24 +484,24 @@ function renderPage() {
     const correct = s.discrimination.filter(item=>item.correct).length;
     const flags = Object.values(s.screening).filter(value=>value==='Yes').length;
     const reviewed = !!s.review.demo_approved;
-    shell('Researcher Review', 'Run the PsychoPy task with the Trigger Hub, then record the screening review below.', `
+    shell('Researcher review', 'Run the PsychoPy task with the Trigger Hub, then record the screening review below.', `
     ${taskPanel(true)}
-    <div class="review-grid"><section class="panel compact-panel"><div class="panel-top"><h2>Screening results</h2><span class="pill ${reviewed ? 'ok' : 'amber'}">${reviewed ? 'Reviewed' : 'Review required'}</span></div><div class="metrics-row compact"><div><strong>${s.threshold == null ? '—' : `${Number(s.threshold).toFixed(2)} dB`}</strong><span>demo threshold estimate</span></div><div><strong>${correct} / 12</strong><span>correct responses</span></div><div><strong>${flags}</strong><span>questionnaire items to review</span></div><div><strong>${ranking ? `${ranking.exact_matches} / 5` : '—'}</strong><span>tones ranked in place</span></div></div>
+    <div class="review-grid"><section class="panel compact-panel"><div class="panel-top"><h2>Screening results</h2><span class="pill ${reviewed ? 'ok' : 'amber'}">${reviewed ? 'Reviewed' : 'Review required'}</span></div><div class="metrics-row compact"><div><strong>${s.threshold == null ? '—' : `${Number(s.threshold).toFixed(2)} dB`}</strong><span>Threshold estimate (demo)</span></div><div><strong>${correct} / 12</strong><span>Correct responses</span></div><div><strong>${flags}</strong><span>Screening items answered Yes</span></div><div><strong>${ranking ? `${ranking.exact_matches} / 5` : '—'}</strong><span>Tones ranked correctly</span></div></div>
     <form id="review-form"><label for="review-note">Researcher note</label><textarea id="review-note" name="note" rows="2" placeholder="Optional note about this session">${escape(s.review.note || '')}</textarea><div class="review-actions"><label class="check-row"><input name="reviewed" type="checkbox" required ${reviewed ? 'checked' : ''}><span>I’ve reviewed the screening results.</span></label><button class="button" type="submit">Save review</button></div></form></section>
-    <aside class="panel muted-panel compact-panel"><p class="section-label">Protocol decision</p><h2>Eligibility stays open</h2><p>The study’s screening cutoff, full staircase length, and repeatability rule still need to be defined.</p><p class="small">Main-task gains are fixed across sessions. This threshold does not change them.</p><div class="summary-actions">${button('Repeat comparisons', 'repeat-disc')}${button('Repeat ranking', 'repeat-ranking')}</div></aside></div>`);
+    <aside class="panel muted-panel compact-panel"><h2>Eligibility criteria</h2><p>Not defined yet: screening cutoff, staircase length, repeatability rule.</p><p class="small">This threshold does not change the main-task gains.</p><div class="summary-actions">${button('Repeat comparisons', 'repeat-disc')}${button('Repeat ranking', 'repeat-ranking')}</div></aside></div>`);
   }
-  if (s.phase === 'psychopy') shell('PsychoPy Task', 'The image and tone task runs in PsychoPy with Trigger Hub markers. Finish the session here once the run completes.', `
-    ${taskPanel(true)}<div class="page-actions">${button('← Back to Researcher Review', 'back-review')}</div>`);
+  if (s.phase === 'psychopy') shell('PsychoPy task', 'Finish the session here once the PsychoPy run completes.', `
+    ${taskPanel(true)}<div class="page-actions">${button('← Back to researcher review', 'back-review')}</div>`);
   if (s.phase === 'main') {
     const trial = s.schedule[s.ratings.length];
-    shell('Image and Tone Task', 'View the image, hear the tone, then rate its perceived loudness.', `
+    shell('Image and tone task', 'View the image, hear the tone, then rate its perceived loudness.', `
       <section class="panel task-panel"><div class="panel-top"><span>Trial <b class="mono">${pad(s.ratings.length+1)} / ${s.schedule.length}</b></span><span>Browser simulation</span></div><div class="progress-track"><span style="width:${s.ratings.length/s.schedule.length*100}%"></span></div>
       ${busy || readyForAnswer ? `<div class="stimulus-frame">${artwork(trial)}</div>` : '<div class="trial-ready"><div class="fixation">+</div><h2>Ready for the next trial</h2><p>The image appears first. A tone follows one to two seconds later.</p></div>'}
       ${readyForAnswer ? `<form id="rating-form"><fieldset class="rating-field"><legend>How loud did the tone feel?</legend><div class="rating-options">${[1,2,3,4,5,6,7].map(value=>`<label><input type="radio" name="rating" value="${value}" required><span>${value}</span></label>`).join('')}</div><div class="scale-labels"><span>Very quiet</span><span>Very loud</span></div></fieldset><div class="center"><button class="button primary" type="submit">${s.ratings.length===s.schedule.length-1?'Finish session':'Save rating & continue'}<span>→</span></button></div></form>` : `<div class="center">${primary(busy?'Playing trial…':'Begin trial', 'main-play', busy?'disabled':'')}</div>`}
-      <p class="task-footnote">Browser simulation · no triggers · supplied 70/90-labeled WAVs · playback gain 0.1 · uncalibrated</p></section>${s.ratings.length === 0 && !busy && !readyForAnswer ? taskPanel() : ''}`);
+      <p class="task-footnote">No triggers · playback gain 0.1 · uncalibrated</p></section>${s.ratings.length === 0 && !busy && !readyForAnswer ? taskPanel() : ''}`);
   }
-  if (['complete','aborted'].includes(s.phase)) shell(s.phase==='complete'?'Session Complete':'Session Ended Early', 'Responses and the event log are saved on this computer.', `
-    <section class="panel summary-panel"><span class="completion-mark ${s.phase}">${s.phase==='complete'?ICON.check:ICON.pause}</span><p class="section-label">${s.phase==='complete'?'Complete':'Partial session'}</p><h2 class="mono">${escape(session.participant)}</h2><div class="summary-metrics"><div><strong>${s.discrimination.length}</strong><span>comparisons saved</span></div><div><strong>${s.psychopy_run ? s.psychopy_run.trials_done : s.ratings.length}</strong><span>ratings saved${s.psychopy_run ? ' (PsychoPy)' : ''}</span></div><div><strong>${s.psychopy_run ? 'Linked' : '0'}</strong><span>${s.psychopy_run ? 'PsychoPy run · verify EEG file' : 'EEG samples acquired'}</span></div></div>${s.psychopy_run ? `<p class="small storage-path">PsychoPy run ${escape(s.psychopy_run.run_id)} → ${escape(s.psychopy_run.folder)}</p>` : ''}<div class="inline-note">Simulation record. This session contains demo responses and browser event times. The image set and screening estimate require study validation.</div><div class="summary-actions"><a class="button primary" href="/api/sessions/${session.id}/export">Download session ZIP <span>↓</span></a>${button('New participant', 'home')}</div><p class="small storage-path">${escape(station.data_directory)} / sub-${escape(session.participant)} / ses-${escape(session.id)}</p></section>`);
+  if (['complete','aborted'].includes(s.phase)) shell(s.phase==='complete'?'Session complete':'Session ended early', 'Responses and the event log are saved on this computer.', `
+    <section class="panel summary-panel"><span class="completion-mark ${s.phase}">${s.phase==='complete'?ICON.check:ICON.pause}</span><h2 class="mono">${escape(session.participant)}</h2><div class="summary-metrics"><div><strong>${s.discrimination.length}</strong><span>comparisons saved</span></div><div><strong>${s.psychopy_run ? s.psychopy_run.trials_done : s.ratings.length}</strong><span>ratings saved${s.psychopy_run ? ' (PsychoPy)' : ''}</span></div><div><strong>${s.psychopy_run ? 'Linked' : '0'}</strong><span>${s.psychopy_run ? 'PsychoPy run · verify EEG file' : 'EEG samples acquired'}</span></div></div>${s.psychopy_run ? `<p class="small storage-path">PsychoPy run ${escape(s.psychopy_run.run_id)} → ${escape(s.psychopy_run.folder)}</p>` : ''}<div class="inline-note">Simulation record: demo responses and browser event times.</div><div class="summary-actions"><a class="button primary" href="/api/sessions/${session.id}/export">Download session ZIP <span>↓</span></a>${button('New participant', 'home')}</div><p class="small storage-path">${escape(station.data_directory)} / sub-${escape(session.participant)} / ses-${escape(session.id)}</p></section>`);
 }
 
 async function enterSession(item) {
@@ -581,7 +680,7 @@ function rankingProblem() {
 
 function details() {
   const dialog = document.createElement('dialog');
-  dialog.innerHTML=`<div class="dialog-heading"><h2>Session details</h2><button class="close-button" aria-label="Close">×</button></div><span class="pill">SIMULATION ONLY</span><dl><dt>Participant</dt><dd>${escape(session.participant)}</dd><dt>Session</dt><dd>${escape(session.id)}</dd><dt>Protocol</dt><dd>${escape(session.protocol.version)}</dd><dt>PsychoPy / EEG</dt><dd>Disconnected / no EEG collected</dd><dt>Checkpoint revision</dt><dd>${session.revision}</dd><dt>Data folder</dt><dd class="storage-path">${escape(station.data_directory)} / sub-${escape(session.participant)} / ses-${escape(session.id)}</dd></dl><a class="button primary" href="/api/sessions/${session.id}/export">Download current ZIP ↓</a><p class="small">Incomplete attempts remain in the event log. The ZIP contains a complete checkpoint and the saved responses so far.</p>`;
+  dialog.innerHTML=`<div class="dialog-heading"><h2>Session details</h2><button class="close-button" aria-label="Close">×</button></div><span class="pill">Simulation only</span><dl><dt>Participant</dt><dd>${escape(session.participant)}</dd><dt>Session</dt><dd>${escape(session.id)}</dd><dt>Protocol</dt><dd>${escape(session.protocol.version)}</dd><dt>PsychoPy / EEG</dt><dd>Disconnected / no EEG collected</dd><dt>Checkpoint revision</dt><dd>${session.revision}</dd><dt>Data folder</dt><dd class="storage-path">${escape(station.data_directory)} / sub-${escape(session.participant)} / ses-${escape(session.id)}</dd></dl><a class="button primary" href="/api/sessions/${session.id}/export">Download current ZIP ↓</a><p class="small">Contains the responses and event log saved so far.</p>`;
   document.body.append(dialog);
   dialog.querySelector('.close-button').onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
@@ -599,7 +698,7 @@ async function pause() {
   await save();
   busy=false;
   const dialog=document.createElement('dialog');
-  dialog.innerHTML=`<div class="dialog-heading"><h2>Take a moment.</h2></div><p>Audio has stopped. Saved responses are preserved. An interrupted trial will restart with a new attempt ID.</p><div class="dialog-actions"><button class="button primary" id="resume-button">Resume demo →</button><button class="button danger" id="end-button">End and save partial session</button></div>`;
+  dialog.innerHTML=`<div class="dialog-heading"><h2>Session paused</h2></div><p>Audio stopped. Saved responses are kept; the interrupted trial restarts when you resume.</p><div class="dialog-actions"><button class="button primary" id="resume-button">Resume →</button><button class="button danger" id="end-button">End and save partial session</button></div>`;
   document.body.append(dialog);
   dialog.addEventListener('cancel',e=>e.preventDefault());
   dialog.querySelector('#resume-button').onclick=async()=>{
@@ -666,11 +765,12 @@ document.addEventListener('click', async click => {
   if (!target || target.disabled) return;
   const action=target.dataset.action;
   if (busy && !['pause','details','dismiss'].includes(action)) return;
-  if (saveFailure && !['details','dismiss','home','resume'].includes(action)) return notify('Saving needs attention. Reload to resume the last checkpoint.');
+  if (saveFailure && !['details','dismiss','home','resume','refresh-dashboard'].includes(action)) return notify('Saving needs attention. Reload to resume the last checkpoint.');
   try {
     if (action==='dismiss') document.querySelector('#notice').hidden=true;
     if (action==='details') details();
     if (action==='gallery') gallery();
+    if (action==='refresh-dashboard') await startRefresh();
     if (action==='pause') await pause();
     if (action==='resume') await enterSession(await request(`/api/sessions/${target.dataset.id}`));
     if (action==='home') {session=null;sessionStorage.removeItem('neuronerds-session');recent=await request('/api/sessions');render();}
@@ -758,7 +858,7 @@ async function boot() {
     else render();
     if (view === 'dashboard') await showDashboard();
   } catch(error) {
-    main.innerHTML='<div class="panel"><h1>The local station needs attention.</h1><p>Keep the server terminal open, then reload this page.</p><button class="button" onclick="location.reload()">Reload station</button></div>';
+    main.innerHTML='<div class="panel"><h1>Station server not reachable</h1><p>Keep the server terminal open, then reload this page.</p><button class="button" onclick="location.reload()">Reload station</button></div>';
     notify(error.message);
   }
 }
